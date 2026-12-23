@@ -57,7 +57,7 @@ M2~M4는 키·계정(Anthropic/STT, Supabase, 배포처)이 있어야 끝낼 수
 4. [x] analyze: ffprobe 메타데이터(회전 포함), 무음 구간
 5. [x] 인터페이스와 mock (STT는 고정 대본, Planner는 규칙 기반)
 6. [x] fallbackPlan: 업로드 순서, 무음 제거, 60초 상한
-7. [ ] edit: 구간 컷, concat, 9:16 중앙 크롭(얼굴 크롭은 M5), loudnorm -14 LUFS
+7. [x] edit: 구간 컷, concat, 9:16 중앙 크롭(얼굴 크롭은 M5), loudnorm -14 LUFS
 8. [ ] compose: Remotion 자막 합성
 9. [ ] CLI: `eddi run --type <유형> --desc "<설명>" <클립...> -o out.mp4`
 
