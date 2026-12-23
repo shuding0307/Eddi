@@ -1,0 +1,59 @@
+#!/usr/bin/env node
+import { parseArgs } from "node:util";
+import { runPipeline } from "./pipeline.js";
+import { VideoType } from "./schema.js";
+
+const USAGE = `사용법: eddi run --type <talking-head|reaction|product-demo> --desc "<영상 설명>" -o <out.mp4> <클립...>
+
+옵션:
+  --type   영상 유형 (필수)
+  --desc   영상 설명 (제품명·내용. STT 힌트와 편집 계획에 쓰임)
+  -o       출력 파일 (기본: out.mp4)`;
+
+async function main(argv: string[]): Promise<number> {
+  const [command, ...rest] = argv;
+  if (command !== "run") {
+    console.error(USAGE);
+    return command === undefined || command === "--help" ? 0 : 1;
+  }
+
+  const { values, positionals } = parseArgs({
+    args: rest,
+    allowPositionals: true,
+    options: {
+      type: { type: "string" },
+      desc: { type: "string", default: "" },
+      o: { type: "string", short: "o", default: "out.mp4" },
+    },
+  });
+
+  const type = VideoType.safeParse(values.type);
+  if (!type.success) {
+    console.error(`--type 은 ${VideoType.options.join(" | ")} 중 하나여야 합니다.\n\n${USAGE}`);
+    return 1;
+  }
+  if (positionals.length === 0) {
+    console.error(`클립 파일이 필요합니다.\n\n${USAGE}`);
+    return 1;
+  }
+
+  const result = await runPipeline({
+    type: type.data,
+    description: values.desc ?? "",
+    clipPaths: positionals,
+    outPath: values.o ?? "out.mp4",
+    onStep: (step) => console.log(`[${step}]`),
+  });
+
+  console.log(`계획: ${result.planPath} (${result.planSource})`);
+  console.log(`출력: ${result.outPath}`);
+  return 0;
+}
+
+main(process.argv.slice(2)).then(
+  (code) => process.exit(code),
+  (err) => {
+    console.error(err instanceof Error ? err.message : err);
+    process.exit(1);
+  },
+);

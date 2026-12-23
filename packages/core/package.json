@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "eddi": "tsx src/cli.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
@@ -15,5 +16,8 @@
   },
   "dependencies": {
     "zod": "^4.6.7"
+  },
+  "bin": {
+    "eddi": "./src/cli.ts"
   }
 }
