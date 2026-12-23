@@ -54,7 +54,7 @@ M2~M4는 키·계정(Anthropic/STT, Supabase, 배포처)이 있어야 끝낼 수
 1. [x] 워크스페이스, TS, vitest 설정
 2. [x] `EditPlan` 스키마와 검증 + 테스트
 3. [x] 테스트 영상 생성 스크립트 (lavfi + `say`) — `npx tsx packages/core/scripts/make-fixtures.ts .work/fixtures`
-4. [ ] analyze: ffprobe 메타데이터(회전 포함), 무음 구간
+4. [x] analyze: ffprobe 메타데이터(회전 포함), 무음 구간
 5. [ ] 인터페이스와 mock (STT는 고정 대본, Planner는 규칙 기반)
 6. [ ] fallbackPlan: 업로드 순서, 무음 제거, 60초 상한
 7. [ ] edit: 구간 컷, concat, 9:16 중앙 크롭(얼굴 크롭은 M5), loudnorm -14 LUFS
