@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { composeVideo } from "./compose.js";
 import { runPipeline } from "./pipeline.js";
@@ -50,11 +51,13 @@ async function main(argv: string[]): Promise<number> {
     return 1;
   }
 
-  const outPath = values.o ?? "out.mp4";
+  // npm 워크스페이스 스크립트는 패키지 폴더에서 실행되므로, 사용자가 명령을 친 위치 기준으로 경로를 푼다.
+  const cwd = process.env.INIT_CWD ?? process.cwd();
+  const outPath = resolve(cwd, values.o ?? "out.mp4");
   const result = await runPipeline({
     type: type.data,
     description: values.desc ?? "",
-    clipPaths: positionals,
+    clipPaths: positionals.map((p) => resolve(cwd, p)),
     outPath,
     template: {
       ...(values.product ? { productName: values.product } : {}),
