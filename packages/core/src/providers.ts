@@ -27,7 +27,8 @@ export type FrameDescription = {
 };
 
 export interface FrameDescriber {
-  describe(clip: Clip): Promise<FrameDescription>;
+  /** hint: 사용자가 적은 영상 설명 */
+  describe(clip: Clip, hint?: string): Promise<FrameDescription>;
 }
 
 export type ClipAnalysis = {
@@ -42,6 +43,8 @@ export type PlannerInput = {
   description: string;
   analyses: ClipAnalysis[];
   maxDuration: number;
+  /** 이전 시도의 검증 오류. 재시도할 때 모델이 같은 실수를 반복하지 않도록 전달한다. */
+  feedback?: string[];
 };
 
 /** 반환값은 검증 전 JSON 이다. 호출 측에서 EditPlan 스키마로 검증한다. */

@@ -13,6 +13,7 @@
 - 영상 처리: FFmpeg, STT(Whisper 또는 클라우드), 얼굴 검출(MediaPipe 등). 자막·카드는 `@napi-rs/canvas` PNG + FFmpeg overlay (Remotion은 라이선스 때문에 보류, 이 맥의 FFmpeg는 libass 없음)
 - 렌더 워커: 서버리스 함수가 아닌 별도 컨테이너 워커 + 작업 큐. 상태는 `render_jobs` 테이블
 - 코어 파이프라인은 `packages/core` (`npm test`, `npm run eddi -w @eddi/core -- run ...`). 진행 상황은 `docs/dev-plan.md` 체크리스트.
+- AI 호출은 `ANTHROPIC_API_KEY` 가 있을 때만 Claude(`packages/core/src/claude/`), 없으면 mock. 모델은 `EDDI_MODEL`(기본 `claude-opus-5-5`). STT 는 아직 mock.
 - 테스트 영상은 `packages/core/scripts/make-fixtures.ts` 가 lavfi + `say` 로 생성한다 (macOS 전용, 다른 OS에서는 해당 테스트를 건너뜀).
 
 ## 설계 원칙

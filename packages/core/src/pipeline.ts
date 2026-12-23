@@ -59,7 +59,7 @@ export async function runPipeline(opts: PipelineOptions): Promise<PipelineResult
     const silence = await detectSilence(clip);
     const transcript = clip.hasAudio ? await stt.transcribe({ clip, hint: description }) : undefined;
     // 대본이 없는 클립만 프레임 이해를 호출해 비용을 아낀다.
-    const frames = transcript?.text ? undefined : await describer.describe(clip);
+    const frames = transcript?.text ? undefined : await describer.describe(clip, description);
     analyses.push({ clip, silence, transcript, frames });
   }
 

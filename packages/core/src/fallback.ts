@@ -24,6 +24,10 @@ const DEFAULT_TEMPLATE: Record<VideoType, { id: string; subtitleStyle: SubtitleS
   "product-demo": { id: "product-demo-basic", subtitleStyle: "clean" },
 };
 
+export function defaultTemplate(type: VideoType) {
+  return { ...DEFAULT_TEMPLATE[type] };
+}
+
 /** 말하는 구간만 남기되 앞뒤에 여유를 두고, 가까운 구간은 합친다. */
 export function speechSegments(analysis: ClipAnalysis): TimelineSegment[] {
   const { clip, silence } = analysis;
