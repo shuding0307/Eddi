@@ -10,9 +10,10 @@
 ## 스택 (plan.md 7절 기준, 제안 단계)
 
 - 웹앱: Next.js + Supabase (인증, DB, Storage)
-- 영상 처리: FFmpeg, STT(Whisper 또는 클라우드), 얼굴 검출(MediaPipe 등), 자막·템플릿은 Remotion 또는 ASS
+- 영상 처리: FFmpeg, STT(Whisper 또는 클라우드), 얼굴 검출(MediaPipe 등). 자막·카드는 `@napi-rs/canvas` PNG + FFmpeg overlay (Remotion은 라이선스 때문에 보류, 이 맥의 FFmpeg는 libass 없음)
 - 렌더 워커: 서버리스 함수가 아닌 별도 컨테이너 워커 + 작업 큐. 상태는 `render_jobs` 테이블
-- 아직 코드가 없다. 로드맵 1단계는 웹 UI 없이 스크립트로 "클립 1개 → 무음 컷 + 자막 + 9:16 mp4" 검증이다.
+- 코어 파이프라인은 `packages/core` (`npm test`, `npm run eddi -w @eddi/core -- run ...`). 진행 상황은 `docs/dev-plan.md` 체크리스트.
+- 테스트 영상은 `packages/core/scripts/make-fixtures.ts` 가 lavfi + `say` 로 생성한다 (macOS 전용, 다른 OS에서는 해당 테스트를 건너뜀).
 
 ## 설계 원칙
 

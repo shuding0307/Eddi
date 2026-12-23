@@ -1,13 +1,17 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
+import { composeVideo } from "./compose.js";
 import { runPipeline } from "./pipeline.js";
-import { VideoType } from "./schema.js";
+import { SubtitleStyle, VideoType } from "./schema.js";
 
 const USAGE = `사용법: eddi run --type <talking-head|reaction|product-demo> --desc "<영상 설명>" -o <out.mp4> <클립...>
 
 옵션:
   --type   영상 유형 (필수)
   --desc   영상 설명 (제품명·내용. STT 힌트와 편집 계획에 쓰임)
+  --product 제품명 카드 (영상 처음 3초)
+  --cta    CTA 문구 카드 (영상 마지막 3초)
+  --style  자막 스타일 (${SubtitleStyle.options.join(" | ")})
   -o       출력 파일 (기본: out.mp4)`;
 
 async function main(argv: string[]): Promise<number> {
@@ -23,6 +27,9 @@ async function main(argv: string[]): Promise<number> {
     options: {
       type: { type: "string" },
       desc: { type: "string", default: "" },
+      product: { type: "string" },
+      cta: { type: "string" },
+      style: { type: "string" },
       o: { type: "string", short: "o", default: "out.mp4" },
     },
   });
@@ -37,11 +44,25 @@ async function main(argv: string[]): Promise<number> {
     return 1;
   }
 
+  const style = values.style === undefined ? undefined : SubtitleStyle.safeParse(values.style);
+  if (style && !style.success) {
+    console.error(`--style 은 ${SubtitleStyle.options.join(" | ")} 중 하나여야 합니다.\n\n${USAGE}`);
+    return 1;
+  }
+
+  const outPath = values.o ?? "out.mp4";
   const result = await runPipeline({
     type: type.data,
     description: values.desc ?? "",
     clipPaths: positionals,
-    outPath: values.o ?? "out.mp4",
+    outPath,
+    template: {
+      ...(values.product ? { productName: values.product } : {}),
+      ...(values.cta ? { cta: values.cta } : {}),
+      ...(style?.success ? { subtitleStyle: style.data } : {}),
+    },
+    compose: (plan, base, out) =>
+      composeVideo(plan, base, out, { workDir: outPath.replace(/\.[^.]+$/, "") + ".overlays" }),
     onStep: (step) => console.log(`[${step}]`),
   });
 

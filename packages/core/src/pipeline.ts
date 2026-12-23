@@ -10,7 +10,7 @@ import type {
   PlannerProvider,
   SttProvider,
 } from "./providers.js";
-import { type EditPlan, MAX_DURATION_SEC, type VideoType } from "./schema.js";
+import { EditPlan, MAX_DURATION_SEC, type Template, type VideoType } from "./schema.js";
 
 export type PipelineOptions = {
   type: VideoType;
@@ -20,6 +20,8 @@ export type PipelineOptions = {
   stt?: SttProvider;
   planner?: PlannerProvider;
   describer?: FrameDescriber;
+  /** 사용자가 입력한 템플릿 값(제품명, CTA, 자막 스타일 등). 계획의 기본값보다 우선한다. */
+  template?: Partial<Template>;
   /** 자막·템플릿 합성 단계. 없으면 편집 결과(base)를 그대로 출력한다. */
   compose?: (plan: EditPlan, basePath: string, outPath: string) => Promise<void>;
   onStep?: (step: string) => void;
@@ -42,6 +44,7 @@ export async function runPipeline(opts: PipelineOptions): Promise<PipelineResult
     stt = new MockStt(),
     planner = new MockPlanner(),
     describer = new MockFrameDescriber(),
+    template,
     compose,
     onStep = () => {},
   } = opts;
@@ -68,20 +71,24 @@ export async function runPipeline(opts: PipelineOptions): Promise<PipelineResult
     maxDuration: MAX_DURATION_SEC,
   });
 
+  const plan = template
+    ? EditPlan.parse({ ...result.plan, template: { ...result.plan.template, ...template } })
+    : result.plan;
+
   const planPath = outPath.replace(/\.[^.]+$/, "") + ".plan.json";
-  await writeFile(planPath, JSON.stringify(result.plan, null, 2));
+  await writeFile(planPath, JSON.stringify(plan, null, 2));
 
   onStep("edit");
   const basePath = compose ? outPath.replace(/\.[^.]+$/, "") + ".base.mp4" : outPath;
-  await runEdit(result.plan, basePath);
+  await runEdit(plan, basePath);
 
   if (compose) {
     onStep("compose");
-    await compose(result.plan, basePath, outPath);
+    await compose(plan, basePath, outPath);
   }
 
   return {
-    plan: result.plan,
+    plan,
     planPath,
     outPath,
     planSource: result.source,

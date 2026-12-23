@@ -10,7 +10,7 @@
 | 스키마 검증 | zod | LLM 출력 검증, 웹·워커 공용 타입 |
 | 테스트 | vitest | |
 | 영상 편집 | FFmpeg (컷, concat, 9:16 크롭, loudnorm) | 이 맥의 FFmpeg 9.0.2는 libass·freetype 없음 → 자막 번인에 쓰지 않음 |
-| 자막·템플릿 | Remotion (한글 폰트는 브라우저 렌더링으로 처리) | 단어 강조 자막, 템플릿 확장에 유리 |
+| 자막·템플릿 | `@napi-rs/canvas` 로 자막·카드를 PNG 로 그리고 FFmpeg `overlay` 로 합성 | libass 없이 동작, Remotion 상업 라이선스 이슈 회피. 애니메이션 자막이 필요해지면 Remotion 재검토 |
 | AI 제공자 | `SttProvider`, `PlannerProvider`, `FrameDescriber` 인터페이스 + mock | 키 없이 개발·테스트, 제공자는 나중에 교체 |
 | 테스트 영상 | `ffmpeg lavfi` 합성 영상 + macOS `say -v Yuna` 한국어 음성 | 저작권·동의 문제 없는 샘플 |
 
@@ -21,7 +21,7 @@ analyze (ffprobe, silencedetect, 프레임 샘플)
   → transcribe (SttProvider)
   → plan (PlannerProvider, 실패 시 fallbackPlan)
   → edit (FFmpeg: 컷 + concat + 9:16 + loudnorm → base.mp4)
-  → compose (Remotion: 자막·템플릿 → final.mp4)
+  → compose (canvas PNG + FFmpeg overlay: 자막·제품명·CTA → final.mp4)
 ```
 
 중간 산출물은 모두 JSON/파일로 남겨 단계별로 다시 실행할 수 있게 한다.
@@ -40,7 +40,7 @@ analyze (ffprobe, silencedetect, 프레임 샘플)
 
 | # | 브랜치 | 내용 | 완료 기준 |
 |---|---|---|---|
-| M1 | `feat/core-pipeline` | 스키마, 분석, mock 제공자, fallback 계획, FFmpeg 편집, Remotion 자막 합성, CLI | 합성 영상 여러 개 + 설명 → 9:16 mp4 한 개, 테스트 통과 |
+| M1 | `feat/core-pipeline` | 스키마, 분석, mock 제공자, fallback 계획, FFmpeg 편집, 자막·카드 합성, CLI | 합성 영상 여러 개 + 설명 → 9:16 mp4 한 개, 테스트 통과 |
 | M2 | `feat/ai-providers` | 실제 STT·LLM·프레임 이해 연결, 설명 기반 STT 힌트, 계획 재시도·검증 | 실제 샘플 3종으로 품질, 처리 시간, 건당 원가 측정 기록 |
 | M3 | `feat/web-app` | Next.js, Supabase 인증·Storage, 서명 URL 업로드, 유형·설명 입력, `render_jobs`, 진행률 | 브라우저에서 업로드 → 결과 다운로드 |
 | M4 | `feat/render-worker` | 컨테이너 워커, 작업 큐, 동시 처리 제한, 길이·용량 상한 | 웹에서 만든 작업이 워커에서 처리됨 |
@@ -58,11 +58,12 @@ M2~M4는 키·계정(Anthropic/STT, Supabase, 배포처)이 있어야 끝낼 수
 5. [x] 인터페이스와 mock (STT는 고정 대본, Planner는 규칙 기반)
 6. [x] fallbackPlan: 업로드 순서, 무음 제거, 60초 상한
 7. [x] edit: 구간 컷, concat, 9:16 중앙 크롭(얼굴 크롭은 M5), loudnorm -14 LUFS
-8. [ ] compose: Remotion 자막 합성
+8. [x] compose: 자막 3스타일(clean, bold-highlight, box) + 제품명·CTA 카드, canvas PNG + FFmpeg overlay
 9. [x] CLI: `eddi run --type <유형> --desc "<설명>" <클립...> -o out.mp4` — 자막 합성(8단계) 전까지는 편집 결과만 출력
 
 ## 열린 항목
 
 - 얼굴 중심 크롭: M1은 중앙 크롭, MediaPipe 연동은 M5
-- Remotion 라이선스: 상업 이용 시 회사 규모에 따라 유료일 수 있어 M5 전에 확인
+- 자막 폰트: 지금은 시스템 폰트(Apple SD Gothic Neo). 서버 컨테이너용으로 OFL 한글 폰트(Pretendard 등)를 번들해야 함 (M4)
+- BGM 믹싱: M5
 - AI 제공자 선택: M2 시작 시 결정

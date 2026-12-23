@@ -58,6 +58,21 @@ describe.skipIf(process.platform !== "darwin")("runPipeline (mock providers)", (
     expect(calls[1]).toBe(out);
   }, 120_000);
 
+  it("applies user template values over the plan defaults", async () => {
+    const out = join(dir, "templated", "final.mp4");
+    const result = await runPipeline({
+      type: "product-demo",
+      description: "",
+      clipPaths: [files[0]!],
+      outPath: out,
+      template: { productName: "스마트 보조배터리", subtitleStyle: "box" },
+    });
+    expect(result.plan.template.productName).toBe("스마트 보조배터리");
+    expect(result.plan.template.subtitleStyle).toBe("box");
+    const saved = EditPlan.parse(JSON.parse(readFileSync(result.planPath, "utf8")));
+    expect(saved.template.productName).toBe("스마트 보조배터리");
+  }, 120_000);
+
   it("rejects an empty clip list", async () => {
     await expect(
       runPipeline({ type: "talking-head", description: "", clipPaths: [], outPath: join(dir, "x.mp4") }),
