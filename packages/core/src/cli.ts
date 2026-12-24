@@ -60,7 +60,7 @@ async function main(argv: string[]): Promise<number> {
   const cwd = process.env.INIT_CWD ?? process.cwd();
   const outPath = resolve(cwd, values.o ?? "out.mp4");
   const providers = createProviders();
-  console.log(`AI: ${providers.label} / STT: mock`);
+  console.log(`AI: ${providers.label} / STT: ${providers.sttLabel}`);
   const result = await runPipeline({
     stt: providers.stt,
     planner: providers.planner,

@@ -7,6 +7,7 @@ import {
   createUsageMeter,
 } from "./claude/client.js";
 import { ClaudePlanner } from "./claude/planner.js";
+import { DEFAULT_WHISPER_MODEL, WhisperCppStt, whisperCppAvailable } from "./stt/whisper-cpp.js";
 import { MockFrameDescriber, MockPlanner, MockStt } from "./mocks.js";
 import type { FrameDescriber, PlannerProvider, SttProvider } from "./providers.js";
 
@@ -16,8 +17,8 @@ export type ProviderSet = {
   label: string;
   planner: PlannerProvider;
   describer: FrameDescriber;
-  /** STT 제공자는 아직 정해지지 않아 항상 mock 이다. */
   stt: SttProvider;
+  sttLabel: string;
   meter?: UsageMeter;
 };
 
@@ -33,7 +34,10 @@ export function createProviders(
   env: NodeJS.ProcessEnv = process.env,
   create?: ClaudeCreate,
 ): ProviderSet {
-  const stt = new MockStt();
+  const model_ = env.EDDI_WHISPER_MODEL || DEFAULT_WHISPER_MODEL;
+  const local = whisperCppAvailable({ model: model_ });
+  const stt: SttProvider = local ? new WhisperCppStt({ model: model_ }) : new MockStt();
+  const sttLabel = local ? "whisper.cpp (local)" : "mock (whisper 모델 없음)";
   if (!create && !hasClaudeCredentials(env)) {
     return {
       kind: "mock",
@@ -41,6 +45,7 @@ export function createProviders(
       planner: new MockPlanner(),
       describer: new MockFrameDescriber(),
       stt,
+      sttLabel,
     };
   }
 
@@ -53,6 +58,7 @@ export function createProviders(
     planner: new ClaudePlanner(opts),
     describer: new ClaudeFrameDescriber(opts),
     stt,
+    sttLabel,
     meter,
   };
 }

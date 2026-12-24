@@ -239,7 +239,7 @@ describe("ClaudeFrameDescriber", () => {
 
 describe("createProviders", () => {
   it("uses mocks without credentials", () => {
-    const p = createProviders({});
+    const p = createProviders({ EDDI_WHISPER_MODEL: "/nonexistent" });
     expect(p.kind).toBe("mock");
     expect(p.meter).toBeUndefined();
     expect(p.label).toContain("mock");
@@ -285,7 +285,7 @@ describe.skipIf(process.platform !== "darwin")("with generated clips", () => {
       );
       return reply(output({ timeline, corrections: [], emphasis: [], productName: "스마트 보조배터리" }));
     };
-    const providers = createProviders({}, create);
+    const providers = createProviders({ EDDI_WHISPER_MODEL: "/nonexistent" }, create);
     const result = await runPipeline({
       type: "product-demo",
       description: "보조배터리 리뷰",
