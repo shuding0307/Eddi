@@ -15,9 +15,10 @@ import {
   hasGeminiCredentials,
 } from "./gemini/client.js";
 import { GeminiFrameDescriber } from "./gemini/frames.js";
+import { GeminiOrientationDetector } from "./gemini/orientation.js";
 import { GeminiPlanner } from "./gemini/planner.js";
-import { MockFrameDescriber, MockPlanner, MockStt } from "./mocks.js";
-import type { FrameDescriber, PlannerProvider, SttProvider } from "./providers.js";
+import { MockFrameDescriber, MockOrientationDetector, MockPlanner, MockStt } from "./mocks.js";
+import type { FrameDescriber, OrientationDetector, PlannerProvider, SttProvider } from "./providers.js";
 
 export type ProviderSet = {
   kind: "gemini" | "claude" | "mock";
@@ -25,6 +26,8 @@ export type ProviderSet = {
   label: string;
   planner: PlannerProvider;
   describer: FrameDescriber;
+  /** 화면 방향 감지. Claude 구현은 아직 없어 Gemini 가 아니면 항상 "돌릴 필요 없음". */
+  orientation: OrientationDetector;
   stt: SttProvider;
   sttLabel: string;
   meter?: UsageMeter;
@@ -56,6 +59,7 @@ export function createProviders(
       label: `gemini (${model})`,
       planner: new GeminiPlanner(opts),
       describer: new GeminiFrameDescriber(opts),
+      orientation: new GeminiOrientationDetector(opts),
       stt,
       sttLabel,
       meter,
@@ -67,6 +71,7 @@ export function createProviders(
       label: "mock (GEMINI_API_KEY·ANTHROPIC_API_KEY 없음)",
       planner: new MockPlanner(),
       describer: new MockFrameDescriber(),
+      orientation: new MockOrientationDetector(),
       stt,
       sttLabel,
     };
@@ -80,6 +85,7 @@ export function createProviders(
     label: `claude (${model})`,
     planner: new ClaudePlanner(opts),
     describer: new ClaudeFrameDescriber(opts),
+    orientation: new MockOrientationDetector(),
     stt,
     sttLabel,
     meter,

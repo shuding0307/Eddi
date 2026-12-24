@@ -5,7 +5,7 @@ import type { FormEvent } from 'react';
 
 import { VIDEO_TYPES, VIDEO_TYPE_INFO, VideoTypeCard } from '@/entities/video-type';
 import type { VideoType } from '@/entities/video-type';
-import { MAX_DESCRIPTION_LENGTH } from '@/shared/config';
+import { DEFAULT_DURATION_SEC, DURATION_OPTIONS, MAX_DESCRIPTION_LENGTH } from '@/shared/config';
 import { Button, Field } from '@/shared/ui';
 
 import { createRenderJobAction, type CreateRenderJobState } from '../api/createRenderJob.action';
@@ -73,6 +73,49 @@ export function CreateRenderJobForm() {
           className={inputClass}
         />
       </Field>
+
+      <Field label="4. 영상 길이" hint="이 길이 안에서 편집해요. 재료가 부족하면 더 짧게 나올 수 있어요." error={errors.durationSec}>
+        <div className="flex flex-wrap gap-2">
+          {DURATION_OPTIONS.map((sec) => (
+            <label key={sec} className="cursor-pointer">
+              <input
+                type="radio"
+                name="durationSec"
+                value={sec}
+                defaultChecked={sec === DEFAULT_DURATION_SEC}
+                className="peer sr-only"
+              />
+              <span className="inline-flex h-10 min-w-16 items-center justify-center rounded-lg border border-ink/20 bg-white px-4 text-sm font-semibold peer-checked:border-ink peer-checked:bg-ink peer-checked:text-paper">
+                {sec}초
+              </span>
+            </label>
+          ))}
+        </div>
+      </Field>
+
+      <fieldset className="flex flex-col gap-3">
+        <legend className="mb-1 text-sm font-semibold">편집 옵션</legend>
+        <label className="flex items-start gap-3 text-sm">
+          <input type="checkbox" name="autoRotate" defaultChecked className="mt-0.5 size-4 accent-ink" />
+          <span>
+            옆으로 누운 가로 영상은 세로로 세우기
+            <span className="block text-xs text-ink/60">
+              휴대폰을 옆으로 들고 찍어 화면이 누워 있으면 AI 가 확인해서 돌려 줘요.
+            </span>
+          </span>
+        </label>
+        {type === 'product-demo' && (
+          <label className="flex items-start gap-3 text-sm">
+            <input type="checkbox" name="speedUp" defaultChecked className="mt-0.5 size-4 accent-ink" />
+            <span>
+              말 없는 시연 장면은 배속으로 빠르게
+              <span className="block text-xs text-ink/60">
+                조립·사용 과정처럼 말이 없는 장면을 빠르게 보여 줘서 더 많은 장면을 담아요.
+              </span>
+            </span>
+          </label>
+        )}
+      </fieldset>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="제품명 카드 (선택)" hint="영상 처음 3초에 표시돼요.">

@@ -2,6 +2,8 @@ import { fallbackPlan } from "./fallback.js";
 import type {
   FrameDescriber,
   FrameDescription,
+  Orientation,
+  OrientationDetector,
   PlannerInput,
   PlannerProvider,
   SttInput,
@@ -24,6 +26,13 @@ export class MockStt implements SttProvider {
 export class MockFrameDescriber implements FrameDescriber {
   async describe(clip: Clip, _hint?: string): Promise<FrameDescription> {
     return { clipId: clip.id, summary: `mock summary of ${clip.id}` };
+  }
+}
+
+/** 항상 "돌릴 필요 없음". 키 없이 파이프라인을 돌릴 때 쓴다. */
+export class MockOrientationDetector implements OrientationDetector {
+  async detect(clip: Clip): Promise<Orientation> {
+    return { clipId: clip.id, turn: 0 };
   }
 }
 

@@ -23,7 +23,7 @@ export class GeminiFrameDescriber implements FrameDescriber {
           ],
         },
       ],
-      config: { maxOutputTokens: 1024 },
+      config: { maxOutputTokens: 4096 },
     });
     return { clipId: clip.id, summary: text.trim() };
   }

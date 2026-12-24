@@ -15,7 +15,7 @@ function form(entries: Record<string, string | File | File[]>) {
 describe('createRenderJobSchema', () => {
   it('정상 입력', () => {
     const r = createRenderJobSchema.safeParse(
-      readCreateRenderJobForm(form({ type: 'reaction', description: '리뷰', clips: [video(), video('b.mp4')] })),
+      readCreateRenderJobForm(form({ type: 'reaction', description: '리뷰', durationSec: '30', clips: [video(), video('b.mp4')] })),
     );
     expect(r.success).toBe(true);
   });
@@ -31,13 +31,32 @@ describe('createRenderJobSchema', () => {
 
   it('영상이 아닌 파일은 거절', () => {
     const r = createRenderJobSchema.safeParse(
-      readCreateRenderJobForm(form({ type: 'talking-head', description: 'x', clips: [video('a.txt', 'text/plain')] })),
+      readCreateRenderJobForm(form({ type: 'talking-head', description: 'x', durationSec: '30', clips: [video('a.txt', 'text/plain')] })),
     );
     expect(r.success).toBe(false);
   });
 
+  it('영상 길이는 정해진 값만 받는다', () => {
+    const parse = (sec: string) =>
+      createRenderJobSchema.safeParse(
+        readCreateRenderJobForm(form({ type: 'talking-head', description: 'x', durationSec: sec, clips: [video()] })),
+      );
+    expect(parse('45').success).toBe(true);
+    expect(parse('47').success).toBe(false);
+  });
+
+  it('체크박스: 배속은 제품 시연에서만 켜지고 자동 회전은 체크했을 때만 켜진다', () => {
+    const read = (type: string, extra: Record<string, string>) =>
+      readCreateRenderJobForm(form({ type, description: 'x', durationSec: '30', clips: [video()], ...extra }));
+    expect(read('product-demo', { speedUp: 'on' }).speedUp).toBe(true);
+    expect(read('reaction', { speedUp: 'on' }).speedUp).toBe(false);
+    expect(read('product-demo', {}).speedUp).toBe(false);
+    expect(read('talking-head', { autoRotate: 'on' }).autoRotate).toBe(true);
+    expect(read('talking-head', {}).autoRotate).toBe(false);
+  });
+
   it('빈 선택 항목은 없는 것으로 읽는다', () => {
-    const input = readCreateRenderJobForm(form({ type: 'talking-head', description: 'x', cta: '  ', clips: [video()] }));
+    const input = readCreateRenderJobForm(form({ type: 'talking-head', description: 'x', durationSec: '30', cta: '  ', clips: [video()] }));
     expect(input.cta).toBeUndefined();
   });
 });

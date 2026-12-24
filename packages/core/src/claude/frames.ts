@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { turnFilter } from "../orient.js";
 import type { FrameDescriber, FrameDescription } from "../providers.js";
 import type { Clip } from "../schema.js";
 import { type ClaudeOptions, callClaude, textOf } from "./client.js";
@@ -21,7 +22,7 @@ export async function extractFrames(clip: Clip, count = FRAME_COUNT): Promise<Bu
         "-ss", t.toFixed(3),
         "-i", clip.path,
         "-frames:v", "1",
-        "-vf", `scale=${FRAME_WIDTH}:-2`,
+        "-vf", [turnFilter(clip.turn), `scale=${FRAME_WIDTH}:-2`].filter(Boolean).join(","),
         "-f", "image2pipe", "-vcodec", "mjpeg", "-",
       ],
       { encoding: "buffer", maxBuffer: 8 * 1024 * 1024 },

@@ -1,7 +1,10 @@
 'use client';
 
+import Link from 'next/link';
+
 import { JobStatusBadge, type RenderJob } from '@/entities/render-job';
 import { VIDEO_TYPE_INFO } from '@/entities/video-type';
+import { RetryButton } from '@/features/retry-render-job';
 import { JobProgress, useRenderJobPolling } from '@/features/track-render-job';
 import { Card } from '@/shared/ui';
 
@@ -23,7 +26,22 @@ export function RenderJobPanel({ initialJob }: Props) {
       <Card className="flex flex-col gap-1 text-sm">
         <span className="whitespace-pre-wrap">{job.description}</span>
         <span className="text-xs text-ink/50">클립 {job.clipNames.length}개 · {job.clipNames.join(', ')}</span>
+        <span className="text-xs text-ink/50">
+          길이 최대 {job.durationSec}초
+          {job.speedUp && ' · 시연 장면 배속'}
+          {job.autoRotate && ' · 누운 영상 자동 회전'}
+        </span>
       </Card>
+
+      {job.notes && job.notes.length > 0 && (
+        <Card className="bg-amber-50 text-sm text-amber-900">
+          <ul className="flex flex-col gap-1">
+            {job.notes.map((note) => (
+              <li key={note}>• {note}</li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       {job.status !== 'done' && job.status !== 'failed' && (
         <Card>
@@ -36,6 +54,15 @@ export function RenderJobPanel({ initialJob }: Props) {
           <p className="font-semibold">편집에 실패했어요.</p>
           {job.error && <pre className="mt-2 whitespace-pre-wrap text-xs">{job.error}</pre>}
         </Card>
+      )}
+
+      {(job.status === 'done' || job.status === 'failed') && (
+        <div className="flex flex-wrap items-center gap-3">
+          <RetryButton jobId={job.id} />
+          <Link href="/" className="text-sm font-semibold underline underline-offset-4">
+            새로 만들기
+          </Link>
+        </div>
       )}
 
       {job.status === 'done' && (

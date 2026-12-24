@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { EditPlan } from "./schema.js";
+import { turnFilter } from "./orient.js";
+import { type EditPlan, segmentDuration } from "./schema.js";
 
 const run = promisify(execFile);
 
@@ -11,10 +12,22 @@ export const TARGET_LUFS = -14;
 
 const t = (n: number) => n.toFixed(3);
 
+/** atempo 한 번은 0.5~2배만 받아서, 그 이상은 여러 번 이어 붙인다. */
+export function atempoChain(speed: number): string {
+  const parts: string[] = [];
+  let rest = speed;
+  while (rest > 2 + 1e-9) {
+    parts.push("atempo=2");
+    rest /= 2;
+  }
+  parts.push(`atempo=${rest.toFixed(4)}`);
+  return parts.join(",");
+}
+
 /**
  * 타임라인 구간을 잘라 이어 붙이고 9:16 으로 크롭한 뒤 음량을 맞추는 FFmpeg 인자를 만든다.
- * 구간마다 입력을 따로 열어 필터 그래프를 단순하게 유지한다. 세로 영상의 회전
- * 메타데이터는 FFmpeg 의 자동 회전이 처리한다.
+ * 구간마다 입력을 따로 열어 필터 그래프를 단순하게 유지한다. 메타데이터 회전은 FFmpeg 의
+ * 자동 회전이, 옆으로 누운 화면의 보정 회전(`clip.turn`)과 배속(`seg.speed`)은 여기서 처리한다.
  */
 export function buildEditArgs(plan: EditPlan, outPath: string): string[] {
   const clips = new Map(plan.clips.map((c) => [c.id, c]));
@@ -27,19 +40,24 @@ export function buildEditArgs(plan: EditPlan, outPath: string): string[] {
     if (!clip) throw new Error(`unknown clipId: ${seg.clipId}`);
     inputs.push("-i", clip.path);
 
+    const speed = seg.speed ?? 1;
+    const turn = turnFilter(clip.turn);
     filters.push(
       `[${i}:v]trim=start=${t(seg.start)}:end=${t(seg.end)},setpts=PTS-STARTPTS,` +
+        (speed === 1 ? "" : `setpts=PTS/${speed},`) +
+        (turn ? `${turn},` : "") +
         `scale=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:force_original_aspect_ratio=increase,` +
         `crop=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT},setsar=1,fps=${OUTPUT_FPS}[v${i}]`,
     );
     if (clip.hasAudio) {
       filters.push(
         `[${i}:a]atrim=start=${t(seg.start)}:end=${t(seg.end)},asetpts=PTS-STARTPTS,` +
+          (speed === 1 ? "" : `${atempoChain(speed)},`) +
           `aresample=44100,aformat=channel_layouts=stereo[a${i}]`,
       );
     } else {
       filters.push(
-        `anullsrc=r=44100:cl=stereo,atrim=duration=${t(seg.end - seg.start)},asetpts=PTS-STARTPTS[a${i}]`,
+        `anullsrc=r=44100:cl=stereo,atrim=duration=${t(segmentDuration(seg))},asetpts=PTS-STARTPTS[a${i}]`,
       );
     }
     labels.push(`[v${i}][a${i}]`);

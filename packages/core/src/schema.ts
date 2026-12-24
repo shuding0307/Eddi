@@ -10,6 +10,12 @@ export type SubtitleStyle = z.infer<typeof SubtitleStyle>;
 
 const seconds = z.number().finite().nonnegative();
 
+/** 화면 내용을 똑바로 세우려고 시계 방향으로 더 돌릴 각도. 메타데이터 회전(`rotation`)과 별개다. */
+export const Turn = z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]);
+export type Turn = z.infer<typeof Turn>;
+
+export const MAX_SPEED = 4;
+
 export const Clip = z.object({
   id: z.string().min(1),
   path: z.string().min(1),
@@ -17,6 +23,8 @@ export const Clip = z.object({
   width: z.number().int().positive(),
   height: z.number().int().positive(),
   rotation: z.number().int().default(0),
+  /** AI 가 화면 방향이 옆으로 누웠다고 판단해 더한 보정 회전. width·height 는 보정 뒤 기준이다. */
+  turn: Turn.optional(),
   hasAudio: z.boolean().default(true),
 });
 export type Clip = z.infer<typeof Clip>;
@@ -26,6 +34,8 @@ export const TimelineSegment = z
     clipId: z.string().min(1),
     start: seconds,
     end: seconds,
+    /** 재생 배속. 1 이상, 생략하면 1. 제품 시연의 말 없는 장면을 빠르게 보여 줄 때 쓴다. */
+    speed: z.number().min(1).max(MAX_SPEED).optional(),
   })
   .refine((s) => s.end > s.start, { message: "end must be greater than start" });
 export type TimelineSegment = z.infer<typeof TimelineSegment>;
@@ -57,6 +67,8 @@ export const EditPlan = z
     description: z.string(),
     clips: z.array(Clip).min(1),
     timeline: z.array(TimelineSegment).min(1),
+    /** 사용자가 정한 영상 길이 상한(초). 생략하면 60초. */
+    maxDuration: z.number().positive().max(MAX_DURATION_SEC).optional(),
     captions: z.array(Caption),
     template: Template,
   })
@@ -77,20 +89,22 @@ export const EditPlan = z
         });
         return;
       }
-      if (seg.end > clip.duration + 1e-6) {
+      // 구간은 밀리초로 반올림하므로 클립 길이보다 최대 1ms 넘을 수 있다.
+      if (seg.end > clip.duration + 2e-3) {
         ctx.addIssue({
           code: "custom",
           message: `segment end ${seg.end} exceeds clip duration ${clip.duration}`,
           path: ["timeline", i, "end"],
         });
       }
-      total += seg.end - seg.start;
+      total += segmentDuration(seg);
     });
 
-    if (total > MAX_DURATION_SEC + 1e-6) {
+    const limit = plan.maxDuration ?? MAX_DURATION_SEC;
+    if (total > limit + 1e-6) {
       ctx.addIssue({
         code: "custom",
-        message: `total duration ${total.toFixed(2)}s exceeds ${MAX_DURATION_SEC}s`,
+        message: `total duration ${total.toFixed(2)}s exceeds ${limit}s`,
         path: ["timeline"],
       });
     }
@@ -116,6 +130,11 @@ export const EditPlan = z
   });
 export type EditPlan = z.infer<typeof EditPlan>;
 
+/** 배속을 반영한 구간의 출력 길이(초). */
+export function segmentDuration(seg: TimelineSegment): number {
+  return (seg.end - seg.start) / (seg.speed ?? 1);
+}
+
 export function timelineDuration(timeline: TimelineSegment[]): number {
-  return timeline.reduce((sum, seg) => sum + (seg.end - seg.start), 0);
+  return timeline.reduce((sum, seg) => sum + segmentDuration(seg), 0);
 }

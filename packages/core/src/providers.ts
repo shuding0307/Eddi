@@ -1,5 +1,5 @@
 import type { SilenceRange } from "./analyze.js";
-import type { Clip, VideoType } from "./schema.js";
+import type { Clip, Turn, VideoType } from "./schema.js";
 
 export type Word = { text: string; start: number; end: number };
 
@@ -31,6 +31,17 @@ export interface FrameDescriber {
   describe(clip: Clip, hint?: string): Promise<FrameDescription>;
 }
 
+export type Orientation = {
+  clipId: string;
+  /** 화면을 똑바로 세우려면 시계 방향으로 돌려야 하는 각도 */
+  turn: Turn;
+  reason?: string;
+};
+
+export interface OrientationDetector {
+  detect(clip: Clip): Promise<Orientation>;
+}
+
 export type ClipAnalysis = {
   clip: Clip;
   silence: SilenceRange[];
@@ -42,7 +53,10 @@ export type PlannerInput = {
   type: VideoType;
   description: string;
   analyses: ClipAnalysis[];
+  /** 사용자가 정한 영상 길이 상한(초). 이 길이에 가깝게 만들되 넘기지 않는다. */
   maxDuration: number;
+  /** 말 없는 시연 장면을 배속해도 되는지. 제품 시연에서만 켠다. */
+  allowSpeedUp?: boolean;
   /** 이전 시도의 검증 오류. 재시도할 때 모델이 같은 실수를 반복하지 않도록 전달한다. */
   feedback?: string[];
 };
