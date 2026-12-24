@@ -88,3 +88,14 @@ M2~M4는 키·계정(Anthropic/STT, Supabase, 배포처)이 있어야 끝낼 수
 5. [ ] 실제 영상 샘플 3종 품질·시간·원가 기록, `gemini-3.8-flash` vs `gemini-3.5-flash-lite` 비교
 
 - whisper 는 무음에서 "감사합니다" 같은 문장을 지어낸다. 무음 구간에서만 나온 단어는 `dropSilentWords` 로 지워 프레임 설명 경로로 넘긴다.
+
+## M3. 웹앱 (`feat/web-app`)
+
+Supabase 없이 먼저 만든다. 작업 저장소와 실행기를 서비스 층 뒤에 두어 나중에 교체한다.
+
+1. [x] `apps/web` 워크스페이스: Next.js 16, Tailwind 4, FSD 레이어, ESLint import 규칙(`docs/frontend-conventions.md`)
+2. [x] 업로드 폼: 유형 선택(필수), 클립 여러 개(순서 변경·삭제), 설명, 제품명·CTA(선택)
+3. [x] 서버 액션 → 클립 저장 → `packages/core` CLI 자식 프로세스 → 작업 상태(`job.json`) → 진행 단계 표시(2초 폴링) → 완성 영상 재생·다운로드(Range 지원)
+4. [x] 서버 액션부터 mp4 생성까지 통합 테스트(mock 제공자)
+5. [ ] 브라우저에서 직접 눈으로 확인(화면 디자인 점검)
+6. [ ] Supabase 인증·DB·Storage 로 교체 (계정 필요), 컨테이너 워커·큐는 M4

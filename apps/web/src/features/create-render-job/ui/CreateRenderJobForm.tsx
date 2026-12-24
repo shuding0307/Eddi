@@ -1,0 +1,93 @@
+'use client';
+
+import { startTransition, useActionState, useState } from 'react';
+import type { FormEvent } from 'react';
+
+import { VIDEO_TYPES, VIDEO_TYPE_INFO, VideoTypeCard } from '@/entities/video-type';
+import type { VideoType } from '@/entities/video-type';
+import { MAX_DESCRIPTION_LENGTH } from '@/shared/config';
+import { Button, Field } from '@/shared/ui';
+
+import { createRenderJobAction, type CreateRenderJobState } from '../api/createRenderJob.action';
+
+import { ClipPicker } from './ClipPicker';
+
+const INITIAL: CreateRenderJobState = {};
+const inputClass =
+  'w-full rounded-lg border border-ink/20 bg-white px-3 py-2.5 text-sm outline-none focus:border-ink';
+
+export function CreateRenderJobForm() {
+  const [state, formAction, isPending] = useActionState(createRenderJobAction, INITIAL);
+  const [type, setType] = useState<VideoType | undefined>();
+  const errors = state.fieldErrors ?? {};
+
+  // 서버 액션 `action=` 은 제출 뒤 폼을 비운다. 검증 오류 때 입력(특히 클립)이 사라지지 않게 직접 제출한다.
+  function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    startTransition(() => formAction(data));
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="flex flex-col gap-8">
+      <Field label="1. 영상 유형" error={errors.type}>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {VIDEO_TYPES.map((id) => (
+            <label key={id} className="cursor-pointer">
+              <input
+                type="radio"
+                name="type"
+                value={id}
+                checked={type === id}
+                onChange={() => setType(id)}
+                className="peer sr-only"
+              />
+              <VideoTypeCard info={VIDEO_TYPE_INFO[id]} isSelected={type === id} />
+            </label>
+          ))}
+        </div>
+      </Field>
+
+      <Field
+        label="2. 클립 올리기"
+        hint="올린 순서가 기본 편집 순서예요. 최대 10개."
+        error={errors.clips}
+      >
+        <ClipPicker
+          name="clips"
+          hint={type ? VIDEO_TYPE_INFO[type].clipHint : '영상 유형을 먼저 고르면 안내가 나와요.'}
+          hasError={Boolean(errors.clips)}
+        />
+      </Field>
+
+      <Field
+        label="3. 어떤 영상인가요?"
+        hint="제품명, 강조할 내용을 적어 주세요. 음성 인식과 편집에 쓰여요."
+        error={errors.description}
+      >
+        <textarea
+          name="description"
+          rows={4}
+          maxLength={MAX_DESCRIPTION_LENGTH}
+          placeholder="예) 신제품 보조배터리 리뷰. 크기가 작고 충전이 빠르다는 점을 강조. 구매 링크는 프로필에 있음"
+          className={inputClass}
+        />
+      </Field>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="제품명 카드 (선택)" hint="영상 처음 3초에 표시돼요.">
+          <input name="productName" maxLength={60} className={inputClass} />
+        </Field>
+        <Field label="행동 유도 문구 (선택)" hint="영상 마지막 3초에 표시돼요.">
+          <input name="cta" maxLength={60} className={inputClass} />
+        </Field>
+      </div>
+
+      {state.message && <p className="text-sm text-red-600">{state.message}</p>}
+
+      <Button type="submit" disabled={isPending} className="w-full sm:w-auto sm:self-start">
+        {isPending ? '올리는 중…' : '편집 시작'}
+      </Button>
+    </form>
+  );
+}
