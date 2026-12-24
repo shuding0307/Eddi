@@ -1,0 +1,177 @@
+import { z } from "zod";
+import { invertRanges } from "../analyze.js";
+import { buildCaptions, defaultTemplate } from "../fallback.js";
+import type { ClipAnalysis, PlannerInput, PlannerProvider, Transcript } from "../providers.js";
+import { type Caption, SubtitleStyle, type VideoType } from "../schema.js";
+import { type ClaudeOptions, callClaude, textOf } from "./client.js";
+
+const round = (n: number) => Math.round(n * 1000) / 1000;
+
+/** 모델이 정하는 것: 구간 순서, 용어 교정, 강조 단어, 템플릿 문구. 자막 타이밍은 코드가 STT 단어 시각에서 만든다. */
+export const PlannerOutput = z.object({
+  timeline: z.array(
+    z.object({
+      clipId: z.string(),
+      start: z.number(),
+      end: z.number(),
+    }),
+  ),
+  corrections: z.array(z.object({ from: z.string(), to: z.string() })),
+  emphasis: z.array(z.string()),
+  subtitleStyle: SubtitleStyle,
+  /** 설명에서 제품명을 알 수 없으면 빈 문자열 */
+  productName: z.string(),
+  /** 설명에서 CTA 문구를 알 수 없으면 빈 문자열 */
+  cta: z.string(),
+  reasoning: z.string(),
+});
+export type PlannerOutput = z.infer<typeof PlannerOutput>;
+
+export function plannerJsonSchema(): { [key: string]: unknown } {
+  const { $schema: _omit, ...schema } = z.toJSONSchema(PlannerOutput) as { $schema?: string };
+  return schema;
+}
+
+const TYPE_RULES: Record<VideoType, string> = {
+  "talking-head":
+    "토킹헤드: 한 사람이 카메라에 말하는 영상이다. 무음, 군더더기(음/어), NG 테이크를 빼고 말의 순서를 유지한다. 설명이 순서를 바꾸라고 하지 않으면 클립 순서를 바꾸지 않는다. 훅 구간은 따로 만들지 않는다.",
+  reaction:
+    "반응형: 얼굴 클립(반응)과 사용 클립(제품 사용 장면)으로 이루어진다. 얼굴 클립에서 가장 인상적인 약 3초 구간을 맨 앞에 훅으로 두고, 이어서 사용 클립을 보여 준 뒤, 나머지 반응을 붙인다. 훅은 문장 중간에서 끊기지 않게 한다.",
+  "product-demo":
+    "제품 시연: 시연 클립 여러 개로 이루어진다. 도입, 시연, 결과 순서로 배치하고 구간 하나는 2~8초로 정리한다. 말이 없는 클립은 장면 설명을 보고 필요한 부분만 쓴다. 말이 없으면 자막은 비워 둬도 된다.",
+};
+
+export function buildSystemPrompt(type: VideoType): string {
+  return [
+    "너는 한국어 숏폼 영상 편집자다. 크리에이터가 올린 클립과 설명을 보고, 9:16 숏폼의 편집 계획을 JSON 으로 낸다.",
+    "",
+    `영상 유형 규칙 — ${TYPE_RULES[type]}`,
+    "",
+    "공통 규칙:",
+    "- timeline 은 최종 영상에 나오는 순서대로 { clipId, start, end } 를 나열한다. 시간은 해당 클립 안의 초 단위다.",
+    "- 모든 구간은 0 <= start < end <= 클립 길이 이고, 구간 길이의 합은 maxDuration 이하여야 한다.",
+    "- 가능하면 speechRanges(말하는 구간) 안에서 자르고, 구간 경계는 transcript 문장 경계에 맞춘다. 문장 중간에서 끊지 않는다.",
+    "- 같은 내용을 반복한 NG 테이크는 마지막(가장 잘 말한) 테이크만 쓴다.",
+    "- corrections: transcript 단어 중 영상 설명에 나온 제품명·고유명사·외래어와 다르게 인식된 것을 { from, to } 로 고친다. from 은 transcript 에 나온 단어 그대로여야 한다. 확실하지 않으면 고치지 않는다.",
+    "- emphasis: 자막에서 강조할 핵심 단어를 최대 8개. transcript 에 나온 단어 그대로 적는다.",
+    "- subtitleStyle: clean(차분), bold-highlight(강조가 많은 빠른 영상), box(배경 박스) 중 영상 분위기에 맞는 것.",
+    "- productName, cta: 영상 설명에 나온 경우에만 채우고, 없으면 빈 문자열. 지어내지 않는다.",
+    "- reasoning: 구간을 고른 이유를 한두 문장으로.",
+  ].join("\n");
+}
+
+/** 단어 목록을 0.6초 넘게 쉬는 지점마다 끊어 문장 단위 줄로 묶는다. */
+export function transcriptLines(t: Transcript, gap = 0.6): { start: number; end: number; text: string }[] {
+  const lines: { start: number; end: number; text: string }[] = [];
+  let cur: { start: number; end: number; words: string[] } | undefined;
+  for (const w of t.words) {
+    if (cur && w.start - cur.end <= gap) {
+      cur.end = w.end;
+      cur.words.push(w.text);
+    } else {
+      if (cur) lines.push({ start: round(cur.start), end: round(cur.end), text: cur.words.join(" ") });
+      cur = { start: w.start, end: w.end, words: [w.text] };
+    }
+  }
+  if (cur) lines.push({ start: round(cur.start), end: round(cur.end), text: cur.words.join(" ") });
+  return lines;
+}
+
+function describeClip(a: ClipAnalysis) {
+  return {
+    id: a.clip.id,
+    duration: round(a.clip.duration),
+    orientation: a.clip.height > a.clip.width ? "vertical" : "horizontal",
+    hasAudio: a.clip.hasAudio,
+    speechRanges: invertRanges(a.silence, a.clip.duration).map((r) => ({
+      start: round(r.start),
+      end: round(r.end),
+    })),
+    transcript: a.transcript ? transcriptLines(a.transcript) : [],
+    visual: a.frames?.summary,
+  };
+}
+
+export function buildUserPrompt(input: PlannerInput): string {
+  const body = {
+    type: input.type,
+    description: input.description || "(없음)",
+    maxDuration: input.maxDuration,
+    clips: input.analyses.map(describeClip),
+  };
+  const parts = ["아래 입력으로 편집 계획을 내라.", "", JSON.stringify(body, null, 2)];
+  if (input.feedback?.length) {
+    parts.push(
+      "",
+      "이전 시도가 다음 검증 오류로 거절됐다. 같은 실수를 하지 말고 다시 만들어라:",
+      ...input.feedback.map((f) => `- ${f}`),
+    );
+  }
+  return parts.join("\n");
+}
+
+export function applyCorrections(t: Transcript, corrections: PlannerOutput["corrections"]): Transcript {
+  if (corrections.length === 0) return t;
+  const fix = (s: string) => corrections.reduce((acc, c) => (c.from ? acc.replaceAll(c.from, c.to) : acc), s);
+  return { ...t, text: fix(t.text), words: t.words.map((w) => ({ ...w, text: fix(w.text) })) };
+}
+
+function withEmphasis(captions: Caption[], emphasis: string[]): Caption[] {
+  if (emphasis.length === 0) return captions;
+  const set = new Set(emphasis);
+  return captions.map((c) => {
+    const hit = c.text.split(" ").filter((w) => set.has(w));
+    return hit.length > 0 ? { ...c, emphasis: hit } : c;
+  });
+}
+
+/** 모델 출력을 EditPlan 후보 JSON 으로 조립한다. 검증은 호출 측(planWithFallback)이 한다. */
+export function assemblePlan(input: PlannerInput, out: PlannerOutput): unknown {
+  const durations = new Map(input.analyses.map((a) => [a.clip.id, a.clip.duration]));
+  const timeline = out.timeline.map((s) => {
+    const max = durations.get(s.clipId);
+    return {
+      clipId: s.clipId,
+      start: round(Math.max(0, s.start)),
+      end: round(max === undefined ? s.end : Math.min(max, s.end)),
+    };
+  });
+
+  const transcripts = input.analyses.flatMap((a) =>
+    a.transcript ? [applyCorrections(a.transcript, out.corrections)] : [],
+  );
+  const captions = withEmphasis(buildCaptions(transcripts, timeline), out.emphasis);
+
+  return {
+    version: 1,
+    type: input.type,
+    description: input.description,
+    clips: input.analyses.map((a) => a.clip),
+    timeline,
+    captions,
+    template: {
+      ...defaultTemplate(input.type),
+      subtitleStyle: out.subtitleStyle,
+      ...(out.productName ? { productName: out.productName } : {}),
+      ...(out.cta ? { cta: out.cta } : {}),
+    },
+  };
+}
+
+export class ClaudePlanner implements PlannerProvider {
+  constructor(private readonly opts: ClaudeOptions & { effort?: "low" | "medium" | "high" }) {}
+
+  async plan(input: PlannerInput): Promise<unknown> {
+    const response = await callClaude(this.opts, "plan", {
+      max_tokens: 16000,
+      system: buildSystemPrompt(input.type),
+      messages: [{ role: "user", content: buildUserPrompt(input) }],
+      output_config: {
+        effort: this.opts.effort ?? "medium",
+        format: { type: "json_schema", schema: plannerJsonSchema() },
+      },
+    });
+    const out = PlannerOutput.parse(JSON.parse(textOf(response)));
+    return assemblePlan(input, out);
+  }
+}

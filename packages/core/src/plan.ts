@@ -22,7 +22,7 @@ export async function planWithFallback(
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      const raw = await planner.plan(input);
+      const raw = await planner.plan(errors.length > 0 ? { ...input, feedback: [...errors] } : input);
       const parsed = EditPlan.safeParse(raw);
       if (parsed.success) {
         return { plan: parsed.data, source: "planner", attempts: attempt, errors };

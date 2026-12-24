@@ -61,9 +61,20 @@ M2~M4는 키·계정(Anthropic/STT, Supabase, 배포처)이 있어야 끝낼 수
 8. [x] compose: 자막 3스타일(clean, bold-highlight, box) + 제품명·CTA 카드, canvas PNG + FFmpeg overlay
 9. [x] CLI: `eddi run --type <유형> --desc "<설명>" <클립...> -o out.mp4` — 자막 합성(8단계) 전까지는 편집 결과만 출력
 
+## M2 작업 순서 (`feat/ai-providers`)
+
+1. [x] Claude 클라이언트 래퍼: 모델 `claude-opus-5-5`(`EDDI_MODEL` 로 변경), 서버 측 fallback(`fallbacks: "default"`), 사용량 집계, 정상 종료가 아니면 오류
+2. [x] `ClaudePlanner`: 구조화 출력(`output_config.format`)으로 타임라인·용어 교정·강조 단어·템플릿 문구를 받고, 자막 타이밍은 STT 단어 시각에서 코드가 계산. 검증 실패 시 오류를 피드백으로 넣어 재시도, 계속 실패하면 규칙 기반 계획
+3. [x] `ClaudeFrameDescriber`: 대본이 없는 클립에서 프레임 4장을 뽑아 이미지로 전달
+4. [x] CLI 제공자 선택: `ANTHROPIC_API_KEY`(또는 `ANTHROPIC_AUTH_TOKEN`) 가 있으면 Claude, 없으면 mock. 토큰 사용량 출력
+5. [x] fake client 단위 테스트 + 키가 있을 때만 도는 라이브 테스트
+6. [ ] 실제 API 호출 검증 (키 필요): 라이브 테스트 실행, 샘플 3종으로 품질·처리 시간·건당 원가 기록
+7. [ ] STT 제공자 연결 (사용자 결정 대기: OpenAI Whisper API / 클라우드 STT / 로컬 whisper). 지금은 `MockStt`
+8. [ ] 모델·effort 비교: 편집 계획은 `medium` effort 로 시작. 원가가 높으면 Sonnet 5.5 등과 품질·비용 비교 (Opus 5.5 $4/$20, Sonnet 5.5 $2/$10 per MTok)
+
 ## 열린 항목
 
 - 얼굴 중심 크롭: M1은 중앙 크롭, MediaPipe 연동은 M5
 - 자막 폰트: 지금은 시스템 폰트(Apple SD Gothic Neo). 서버 컨테이너용으로 OFL 한글 폰트(Pretendard 등)를 번들해야 함 (M4)
 - BGM 믹싱: M5
-- AI 제공자 선택: M2 시작 시 결정
+- AI 제공자: LLM·이미지 이해는 Claude 로 구현. STT 는 미정

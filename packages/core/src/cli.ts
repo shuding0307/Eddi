@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { composeVideo } from "./compose.js";
 import { runPipeline } from "./pipeline.js";
+import { createProviders } from "./providers-select.js";
 import { SubtitleStyle, VideoType } from "./schema.js";
 
 const USAGE = `사용법: eddi run --type <talking-head|reaction|product-demo> --desc "<영상 설명>" -o <out.mp4> <클립...>
@@ -13,7 +14,11 @@ const USAGE = `사용법: eddi run --type <talking-head|reaction|product-demo> -
   --product 제품명 카드 (영상 처음 3초)
   --cta    CTA 문구 카드 (영상 마지막 3초)
   --style  자막 스타일 (${SubtitleStyle.options.join(" | ")})
-  -o       출력 파일 (기본: out.mp4)`;
+  -o       출력 파일 (기본: out.mp4)
+
+환경 변수:
+  ANTHROPIC_API_KEY  있으면 Claude 로 편집 계획을 만들고, 없으면 규칙 기반 mock 을 쓴다
+  EDDI_MODEL         사용할 모델 (기본: claude-opus-5-5)`;
 
 async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
@@ -54,7 +59,12 @@ async function main(argv: string[]): Promise<number> {
   // npm 워크스페이스 스크립트는 패키지 폴더에서 실행되므로, 사용자가 명령을 친 위치 기준으로 경로를 푼다.
   const cwd = process.env.INIT_CWD ?? process.cwd();
   const outPath = resolve(cwd, values.o ?? "out.mp4");
+  const providers = createProviders();
+  console.log(`AI: ${providers.label} / STT: mock`);
   const result = await runPipeline({
+    stt: providers.stt,
+    planner: providers.planner,
+    describer: providers.describer,
     type: type.data,
     description: values.desc ?? "",
     clipPaths: positionals.map((p) => resolve(cwd, p)),
@@ -70,6 +80,11 @@ async function main(argv: string[]): Promise<number> {
   });
 
   console.log(`계획: ${result.planPath} (${result.planSource})`);
+  for (const err of result.planErrors) console.log(`  계획 재시도: ${err}`);
+  if (providers.meter) {
+    const t = providers.meter.total();
+    console.log(`토큰: 입력 ${t.inputTokens} / 출력 ${t.outputTokens} (호출 ${t.calls}회)`);
+  }
   console.log(`출력: ${result.outPath}`);
   return 0;
 }

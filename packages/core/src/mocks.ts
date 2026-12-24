@@ -22,7 +22,7 @@ export class MockStt implements SttProvider {
 }
 
 export class MockFrameDescriber implements FrameDescriber {
-  async describe(clip: Clip): Promise<FrameDescription> {
+  async describe(clip: Clip, _hint?: string): Promise<FrameDescription> {
     return { clipId: clip.id, summary: `mock summary of ${clip.id}` };
   }
 }

@@ -166,6 +166,19 @@ describe("planWithFallback", () => {
     expect(result.errors).toHaveLength(2);
   });
 
+  it("passes earlier validation errors to the planner as feedback", async () => {
+    const seen: (string[] | undefined)[] = [];
+    const planner: PlannerProvider = {
+      async plan(i) {
+        seen.push(i.feedback);
+        return seen.length < 2 ? { nope: true } : fallbackPlan(i);
+      },
+    };
+    await planWithFallback(planner, base);
+    expect(seen[0]).toBeUndefined();
+    expect(seen[1]).toHaveLength(1);
+  });
+
   it("falls back to the rule-based plan when the planner keeps failing", async () => {
     const broken: PlannerProvider = {
       async plan() {
