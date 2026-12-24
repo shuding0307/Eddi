@@ -17,9 +17,10 @@ const SILENT_CLIP_MAX = 5;
 /** 반응형: 가장 길게 말한 구간의 앞 3초를 맨 앞에 훅으로 둔다. */
 const HOOK_SEC = 3;
 const HOOK_MIN_SOURCE = 1.5;
-/** 제품 시연: 말 없는 장면은 2배속으로 최대 16초(원본 기준)까지 쓴다. */
+/** 제품 시연: 말 없는 장면은 2배속으로 보여 준다. */
 const DEMO_SPEED = 2;
-const DEMO_SILENT_SOURCE_MAX = 16;
+/** 제품 시연: 한 장면 조각은 출력 기준 약 3초. 클립 전체에서 이 조각을 골고루 뽑는다. */
+const DEMO_CHUNK_OUT = 3;
 const CAPTION_MAX_WORDS = 4;
 const CAPTION_BREAK_GAP = 0.35;
 
@@ -55,6 +56,53 @@ export function speechSegments(analysis: ClipAnalysis): TimelineSegment[] {
   return merged
     .filter((r) => r.end - r.start >= MIN_SEGMENT)
     .map((r) => ({ clipId: clip.id, start: round(r.start), end: round(r.end) }));
+}
+
+/**
+ * 클립 전체에서 골고루 장면을 뽑는다. 출력 `outBudget` 초 분량을 3초 안팎 조각으로 나눠
+ * 클립 처음부터 끝까지 같은 간격으로 놓는다(앞부분만 쓰고 끝나지 않게).
+ */
+export function spreadSegments(
+  clipId: string,
+  duration: number,
+  outBudget: number,
+  speed = 1,
+): TimelineSegment[] {
+  const withSpeed = (start: number, end: number): TimelineSegment => ({
+    clipId,
+    start: round(start),
+    end: round(end),
+    ...(speed > 1 ? { speed } : {}),
+  });
+  const sourceBudget = outBudget * speed;
+  if (duration <= sourceBudget) return [withSpeed(0, duration)];
+
+  const chunk = DEMO_CHUNK_OUT * speed;
+  const count = Math.max(2, Math.round(sourceBudget / chunk));
+  const len = sourceBudget / count;
+  const segments: TimelineSegment[] = [];
+  for (let i = 0; i < count; i++) {
+    const start = ((duration - len) * i) / (count - 1);
+    segments.push(withSpeed(start, start + len));
+  }
+  return segments;
+}
+
+/**
+ * 총 길이가 상한을 넘을 때 뒤를 자르지 않고 구간을 고르게 덜어 낸다. 처음과 끝은 남긴다.
+ * (도입과 결과 장면이 모두 보이게 하려는 제품 시연용)
+ */
+export function dropEvenly(timeline: TimelineSegment[], maxDuration: number): TimelineSegment[] {
+  const total = (segs: TimelineSegment[]) => segs.reduce((n, s) => n + segmentDuration(s), 0);
+  if (total(timeline) <= maxDuration) return timeline;
+  for (let keep = timeline.length - 1; keep >= 2; keep--) {
+    const picked = Array.from(
+      { length: keep },
+      (_, i) => timeline[Math.round((i * (timeline.length - 1)) / (keep - 1))]!,
+    );
+    if (total(picked) <= maxDuration) return picked;
+  }
+  return timeline;
 }
 
 /** 편집 타임라인 기준으로 자막을 만든다. 구간 밖 단어는 버린다. */
@@ -117,14 +165,11 @@ export function fallbackPlan(input: PlannerInput): EditPlan {
     const segs = speechSegments(a);
     if (segs.length > 0) {
       timeline.push(...segs);
-    } else if (type === "product-demo" && allowSpeedUp) {
-      // 말 없는 시연 장면은 배속으로 더 많은 분량을 짧게 보여 준다.
-      timeline.push({
-        clipId: a.clip.id,
-        start: 0,
-        end: round(Math.min(a.clip.duration, DEMO_SILENT_SOURCE_MAX)),
-        speed: DEMO_SPEED,
-      });
+    } else if (type === "product-demo") {
+      // 말 없는 시연 장면은 클립 전체에서 골고루 뽑고, 켜져 있으면 배속으로 더 많은 분량을 담는다.
+      const speed = allowSpeedUp ? DEMO_SPEED : 1;
+      const share = Math.max(MIN_SEGMENT * 4, maxDuration / analyses.length);
+      timeline.push(...spreadSegments(a.clip.id, a.clip.duration, share, speed));
     } else if (type !== "talking-head") {
       // 말 없는 시연·B-roll 클립은 앞부분만 쓴다.
       timeline.push({ clipId: a.clip.id, start: 0, end: round(Math.min(a.clip.duration, SILENT_CLIP_MAX)) });
@@ -147,10 +192,11 @@ export function fallbackPlan(input: PlannerInput): EditPlan {
     timeline = [{ clipId: first.id, start: 0, end: round(Math.min(first.duration, maxDuration)) }];
   }
 
-  // 상한을 넘으면 뒤에서부터 자른다.
+  // 상한을 넘으면 제품 시연은 구간을 고르게 덜어 내고, 나머지는 뒤에서부터 자른다.
+  const fitted = type === "product-demo" ? dropEvenly(timeline, maxDuration) : timeline;
   const capped: TimelineSegment[] = [];
   let used = 0;
-  for (const seg of timeline) {
+  for (const seg of fitted) {
     const room = maxDuration - used;
     if (room < MIN_SEGMENT) break;
     const len = segmentDuration(seg);

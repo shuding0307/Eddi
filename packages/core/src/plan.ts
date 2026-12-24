@@ -9,10 +9,30 @@ export function typeIssues(plan: EditPlan): string[] {
   if (plan.type === "reaction" && first && plan.timeline.length >= 2 && segmentDuration(first) > REACTION_HOOK_MAX) {
     issues.push(`reaction: 첫 구간은 ${REACTION_HOOK_MAX}초 이하의 훅이어야 한다 (지금 ${segmentDuration(first).toFixed(1)}초)`);
   }
+  if (plan.type === "product-demo") issues.push(...demoCoverageIssues(plan));
   return issues;
 }
 
 const REACTION_HOOK_MAX = 5;
+/** 20초 넘는 시연 클립은 원본의 이 비율 지점 너머까지는 쓰여야 한다. */
+const DEMO_MIN_REACH = 0.6;
+const DEMO_LONG_CLIP = 20;
+
+/** 제품 시연: 긴 클립의 앞부분만 쓰고 끝내지 않았는지 확인한다. */
+function demoCoverageIssues(plan: EditPlan): string[] {
+  const issues: string[] = [];
+  for (const clip of plan.clips) {
+    const used = plan.timeline.filter((s) => s.clipId === clip.id);
+    if (used.length === 0 || clip.duration < DEMO_LONG_CLIP) continue;
+    const reach = Math.max(...used.map((s) => s.end)) / clip.duration;
+    if (reach < DEMO_MIN_REACH) {
+      issues.push(
+        `product-demo: ${clip.id}(${clip.duration.toFixed(0)}초)는 앞부분(${(reach * 100).toFixed(0)}% 지점까지)만 쓰였다. 클립 전체에서 장면을 골고루 뽑아라`,
+      );
+    }
+  }
+  return issues;
+}
 
 export type PlanResult = {
   plan: EditPlan;

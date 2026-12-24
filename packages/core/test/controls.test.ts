@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { atempoChain, buildEditArgs } from "../src/edit.js";
-import { buildCaptions, fallbackPlan } from "../src/fallback.js";
+import { buildCaptions, dropEvenly, fallbackPlan, spreadSegments } from "../src/fallback.js";
 import { GeminiOrientationDetector } from "../src/gemini/orientation.js";
 import type { GeminiRequest, GeminiResponse } from "../src/gemini/client.js";
 import { applyTurn, turnFilter } from "../src/orient.js";
@@ -117,17 +117,24 @@ describe("회전 보정", () => {
     expect(graph.indexOf("transpose=1")).toBeLessThan(graph.indexOf("scale="));
   });
 
-  it("Gemini 감지기는 JSON 답을 각도로 바꾼다", async () => {
+  it("Gemini 감지기는 4방향 후보를 보여 주고 고른 번호를 각도로 바꾼다", async () => {
     const calls: GeminiRequest[] = [];
     const create = async (req: GeminiRequest): Promise<GeminiResponse> => {
       calls.push(req);
       return {
-        text: JSON.stringify({ rotateClockwise: "90", reason: "글자가 왼쪽으로 누움" }),
+        text: JSON.stringify({ upright: 4, reason: "글자가 바르게 읽힘" }),
         candidates: [{ finishReason: "STOP" }],
       };
     };
-    const d = new GeminiOrientationDetector({ create }, async () => [Buffer.from("a"), Buffer.from("b")]);
-    expect(await d.detect(clip("a", 10))).toEqual({ clipId: "a", turn: 90, reason: "글자가 왼쪽으로 누움" });
+    const asked: (number | undefined)[] = [];
+    const d = new GeminiOrientationDetector({ create }, async (c) => {
+      asked.push(c.turn);
+      return [Buffer.from(`f${c.turn}a`), Buffer.from(`f${c.turn}b`)];
+    });
+    expect(await d.detect(clip("a", 10))).toEqual({ clipId: "a", turn: 270, reason: "글자가 바르게 읽힘" });
+    expect([...asked].sort((x, y) => (x ?? 0) - (y ?? 0))).toEqual([0, 90, 180, 270]);
+    const parts = calls[0]!.contents[0]!.parts;
+    expect(parts.filter((p) => "inlineData" in p)).toHaveLength(8); // 프레임 2 × 후보 4
     expect(calls[0]!.config?.responseMimeType).toBe("application/json");
   });
 });
@@ -155,8 +162,8 @@ describe("제품 시연 배속", () => {
   it("말 없는 클립만 배속하고 말하는 구간은 그대로 둔다", () => {
     const plan = fallbackPlan(input([speaking, silentClip], "product-demo", { allowSpeedUp: true }));
     const speeds = plan.timeline.map((s) => [s.clipId, s.speed ?? 1]);
-    expect(speeds).toEqual([["a", 1], ["b", 2]]);
-    expect(plan.timeline[1]).toMatchObject({ start: 0, end: 16 });
+    expect(speeds[0]).toEqual(["a", 1]);
+    expect(speeds.slice(1).every(([id, sp]) => id === "b" && sp === 2)).toBe(true);
   });
 
   it("allowSpeedUp 이 꺼져 있으면 배속하지 않는다", () => {
@@ -223,5 +230,60 @@ describe("밀리초 반올림", () => {
       template: { id: "t", subtitleStyle: "clean" },
     });
     expect(r.success).toBe(true);
+  });
+});
+
+describe("제품 시연은 클립 전체를 골고루 보여 준다", () => {
+  it("spreadSegments: 처음부터 끝까지 같은 간격으로 조각을 놓는다", () => {
+    const segs = spreadSegments("a", 100, 12, 2);
+    expect(segs).toHaveLength(4);
+    expect(segs[0]!.start).toBe(0);
+    expect(segs[segs.length - 1]!.end).toBeCloseTo(100, 1);
+    const gaps = segs.slice(1).map((s, i) => s.start - segs[i]!.end);
+    expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThan(0.01);
+    expect(timelineDuration(segs)).toBeCloseTo(12, 1);
+  });
+
+  it("spreadSegments: 짧은 클립은 통째로 쓴다", () => {
+    expect(spreadSegments("a", 5, 12, 2)).toEqual([{ clipId: "a", start: 0, end: 5, speed: 2 }]);
+    expect(spreadSegments("a", 5, 12)).toEqual([{ clipId: "a", start: 0, end: 5 }]);
+  });
+
+  it("긴 말 없는 클립도 규칙 기반 계획이 끝부분까지 닿는다", () => {
+    const a: ClipAnalysis = { clip: clip("a", 100), silence: [{ start: 0, end: 100 }] };
+    for (const allowSpeedUp of [true, false]) {
+      const plan = fallbackPlan(input([a], "product-demo", { maxDuration: 30, allowSpeedUp }));
+      const reach = Math.max(...plan.timeline.map((s) => s.end));
+      expect(reach).toBeGreaterThan(85);
+      expect(plan.timeline.length).toBeGreaterThanOrEqual(4);
+      expect(timelineDuration(plan.timeline)).toBeLessThanOrEqual(30 + 1e-6);
+    }
+  });
+
+  it("상한을 넘으면 뒤를 자르지 않고 구간을 고르게 덜어 내며 처음과 끝은 남긴다", () => {
+    const segs = Array.from({ length: 6 }, (_, i) => ({ clipId: "a", start: i * 10, end: i * 10 + 5 }));
+    const kept = dropEvenly(segs, 17);
+    expect(kept[0]).toBe(segs[0]);
+    expect(kept[kept.length - 1]).toBe(segs[5]);
+    expect(timelineDuration(kept)).toBeLessThanOrEqual(17);
+    expect(dropEvenly(segs, 100)).toBe(segs);
+  });
+
+  it("플래너가 긴 클립의 앞부분만 쓰면 검증 오류로 재시도시킨다", () => {
+    const make = (end: number) =>
+      EditPlan.parse({
+        version: 1,
+        type: "product-demo",
+        description: "x",
+        clips: [clip("a", 100), clip("b", 10)],
+        timeline: [
+          { clipId: "a", start: 0, end, speed: 4 },
+          { clipId: "b", start: 0, end: 5 },
+        ],
+        captions: [],
+        template: { id: "t", subtitleStyle: "clean" },
+      });
+    expect(typeIssues(make(30))[0]).toContain("골고루");
+    expect(typeIssues(make(80))).toHaveLength(0);
   });
 });

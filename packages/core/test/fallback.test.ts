@@ -110,7 +110,7 @@ describe("fallbackPlan", () => {
     expect(timelineDuration(plan.timeline)).toBeLessThanOrEqual(MAX_DURATION_SEC);
   });
 
-  it("skips fully silent clips for talking-head but keeps a short slice for product demos", () => {
+  it("skips fully silent clips for talking-head but uses silent product-demo clips across their whole length", () => {
     const silent = analysis("s", 30, [{ start: 0, end: 30 }]);
     const talk = analysis("t", 10, []);
     const head = fallbackPlan(input([talk, silent], "talking-head"));
@@ -118,7 +118,8 @@ describe("fallbackPlan", () => {
 
     const demo = fallbackPlan(input([talk, silent], "product-demo"));
     expect(demo.timeline.map((s) => s.clipId)).toEqual(["t", "s"]);
-    expect(demo.timeline[1]).toMatchObject({ start: 0, end: 5 });
+    // 30초 무음 클립이 예산(60초 / 2클립 = 30초) 안이라 통째로 쓰인다. 앞 5초만 쓰지 않는다.
+    expect(demo.timeline[1]).toMatchObject({ start: 0, end: 30 });
   });
 
   it("still produces a plan when everything is silent", () => {
