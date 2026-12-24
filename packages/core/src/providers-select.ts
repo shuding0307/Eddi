@@ -8,11 +8,19 @@ import {
 } from "./claude/client.js";
 import { ClaudePlanner } from "./claude/planner.js";
 import { DEFAULT_WHISPER_MODEL, WhisperCppStt, whisperCppAvailable } from "./stt/whisper-cpp.js";
+import {
+  DEFAULT_GEMINI_MODEL,
+  type GeminiCreate,
+  createGeminiFromEnv,
+  hasGeminiCredentials,
+} from "./gemini/client.js";
+import { GeminiFrameDescriber } from "./gemini/frames.js";
+import { GeminiPlanner } from "./gemini/planner.js";
 import { MockFrameDescriber, MockPlanner, MockStt } from "./mocks.js";
 import type { FrameDescriber, PlannerProvider, SttProvider } from "./providers.js";
 
 export type ProviderSet = {
-  kind: "claude" | "mock";
+  kind: "gemini" | "claude" | "mock";
   /** 사람이 읽는 설명 (CLI 출력용) */
   label: string;
   planner: PlannerProvider;
@@ -27,21 +35,36 @@ export function hasClaudeCredentials(env: NodeJS.ProcessEnv): boolean {
 }
 
 /**
- * Anthropic 자격 증명이 있으면 Claude 제공자를, 없으면 mock 을 돌려준다.
- * `create` 를 넘기면 SDK 대신 그 함수로 호출한다(테스트용).
+ * Gemini 키가 있으면 Gemini, 없고 Anthropic 자격 증명이 있으면 Claude, 둘 다 없으면 mock.
+ * `create`·`createGemini` 를 넘기면 SDK 대신 그 함수로 호출한다(테스트용).
  */
 export function createProviders(
   env: NodeJS.ProcessEnv = process.env,
   create?: ClaudeCreate,
+  createGemini?: GeminiCreate,
 ): ProviderSet {
   const model_ = env.EDDI_WHISPER_MODEL || DEFAULT_WHISPER_MODEL;
   const local = whisperCppAvailable({ model: model_ });
   const stt: SttProvider = local ? new WhisperCppStt({ model: model_ }) : new MockStt();
   const sttLabel = local ? "whisper.cpp (local)" : "mock (whisper 모델 없음)";
+  if (createGemini || (!create && hasGeminiCredentials(env))) {
+    const model = env.EDDI_MODEL || DEFAULT_GEMINI_MODEL;
+    const meter = createUsageMeter();
+    const opts = { create: createGemini ?? createGeminiFromEnv(env), model, meter };
+    return {
+      kind: "gemini",
+      label: `gemini (${model})`,
+      planner: new GeminiPlanner(opts),
+      describer: new GeminiFrameDescriber(opts),
+      stt,
+      sttLabel,
+      meter,
+    };
+  }
   if (!create && !hasClaudeCredentials(env)) {
     return {
       kind: "mock",
-      label: "mock (ANTHROPIC_API_KEY 없음)",
+      label: "mock (GEMINI_API_KEY·ANTHROPIC_API_KEY 없음)",
       planner: new MockPlanner(),
       describer: new MockFrameDescriber(),
       stt,
