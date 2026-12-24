@@ -1,7 +1,13 @@
 import { z } from 'zod';
 
 import { VIDEO_TYPES } from '@/entities/video-type';
-import { MAX_CLIPS, MAX_CLIP_MB, MAX_DESCRIPTION_LENGTH } from '@/shared/config';
+import {
+  DEFAULT_DURATION_SEC,
+  DURATION_OPTIONS,
+  MAX_CLIPS,
+  MAX_CLIP_MB,
+  MAX_DESCRIPTION_LENGTH,
+} from '@/shared/config';
 
 export const createRenderJobSchema = z.object({
   type: z.enum(VIDEO_TYPES, { message: '영상 유형을 선택해 주세요.' }),
@@ -10,6 +16,11 @@ export const createRenderJobSchema = z.object({
     .trim()
     .min(1, '어떤 영상인지 설명을 적어 주세요.')
     .max(MAX_DESCRIPTION_LENGTH, `설명은 ${MAX_DESCRIPTION_LENGTH}자까지 적을 수 있어요.`),
+  durationSec: z
+    .number()
+    .refine((n) => (DURATION_OPTIONS as readonly number[]).includes(n), '영상 길이를 선택해 주세요.'),
+  speedUp: z.boolean(),
+  autoRotate: z.boolean(),
   productName: z.string().trim().max(60).optional(),
   cta: z.string().trim().max(60).optional(),
   clips: z
@@ -34,6 +45,10 @@ export function readCreateRenderJobForm(form: FormData) {
   return {
     type: form.get('type'),
     description: form.get('description') ?? '',
+    durationSec: Number(form.get('durationSec') ?? DEFAULT_DURATION_SEC),
+    // 체크박스는 체크했을 때만 값이 온다. 배속은 제품 시연에서만 의미가 있다.
+    speedUp: form.get('type') === 'product-demo' && form.get('speedUp') === 'on',
+    autoRotate: form.get('autoRotate') === 'on',
     productName: text('productName'),
     cta: text('cta'),
     clips: form.getAll('clips').filter((f): f is File => f instanceof File && f.size > 0),

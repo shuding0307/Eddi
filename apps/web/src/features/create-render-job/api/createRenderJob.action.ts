@@ -10,7 +10,7 @@ import { createJob, jobDir, startRenderJob, updateJob } from '@/entities/render-
 import { createRenderJobSchema, readCreateRenderJobForm } from '../model/createRenderJobSchema';
 
 export interface CreateRenderJobState {
-  fieldErrors?: Partial<Record<'type' | 'description' | 'clips', string>>;
+  fieldErrors?: Partial<Record<'type' | 'description' | 'clips' | 'durationSec', string>>;
   message?: string;
 }
 
@@ -24,7 +24,9 @@ export async function createRenderJobAction(
     const fieldErrors: NonNullable<CreateRenderJobState['fieldErrors']> = {};
     for (const issue of parsed.error.issues) {
       const key = String(issue.path[0]) as keyof typeof fieldErrors;
-      if (key === 'type' || key === 'description' || key === 'clips') fieldErrors[key] ??= issue.message;
+      if (key === 'type' || key === 'description' || key === 'clips' || key === 'durationSec') {
+        fieldErrors[key] ??= issue.message;
+      }
     }
     return { fieldErrors };
   }

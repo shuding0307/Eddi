@@ -21,6 +21,12 @@ describe('parseCliLine', () => {
     });
   });
 
+  it('참고 줄은 안내로', () => {
+    expect(parseCliLine('참고: clip1: 화면을 시계 방향 270° 돌려 세웠어요')).toEqual({
+      note: 'clip1: 화면을 시계 방향 270° 돌려 세웠어요',
+    });
+  });
+
   it('상관없는 줄은 무시', () => {
     expect(parseCliLine('출력: /tmp/out.mp4')).toBeUndefined();
   });

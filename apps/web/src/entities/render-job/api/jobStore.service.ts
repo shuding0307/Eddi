@@ -1,8 +1,11 @@
-import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 import type { RenderJob } from '../model/types';
 import { dataDir, jobDir, jobFile } from './paths';
+
+const clipsDir = (id: string) => join(jobDir(id), 'clips');
 
 const ID_PATTERN = /^[0-9a-f-]{36}$/;
 
@@ -10,7 +13,18 @@ export const isJobId = (id: string) => ID_PATTERN.test(id);
 
 /** 작업 저장소. `next/*` 를 import 하지 않아 나중에 DB 구현으로 바꿔 끼울 수 있다. */
 export async function createJob(
-  input: Pick<RenderJob, 'type' | 'description' | 'productName' | 'cta' | 'clipNames'>,
+  input: Pick<
+    RenderJob,
+    | 'type'
+    | 'description'
+    | 'productName'
+    | 'cta'
+    | 'clipNames'
+    | 'durationSec'
+    | 'speedUp'
+    | 'autoRotate'
+    | 'retryOf'
+  >,
 ): Promise<RenderJob> {
   const job: RenderJob = {
     ...input,
@@ -55,4 +69,17 @@ export async function listJobs(limit = 20): Promise<RenderJob[]> {
     .filter((j): j is RenderJob => Boolean(j))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, limit);
+}
+
+/** 업로드된 클립 경로를 올린 순서(파일명 순번)대로 돌려준다. */
+export async function listClipPaths(id: string): Promise<string[]> {
+  const names = await readdir(clipsDir(id));
+  return names.sort().map((n) => join(clipsDir(id), n));
+}
+
+/** 다시 편집할 때 원본 작업의 클립을 새 작업 폴더로 복사한다. */
+export async function copyClips(fromId: string, toId: string): Promise<string[]> {
+  await mkdir(jobDir(toId), { recursive: true });
+  await cp(clipsDir(fromId), clipsDir(toId), { recursive: true });
+  return listClipPaths(toId);
 }

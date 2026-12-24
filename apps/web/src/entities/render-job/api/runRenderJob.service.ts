@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline';
 
 import { parseCliLine } from '../model/parseCliOutput';
 import type { RenderJob } from '../model/types';
-import { updateJob } from './jobStore.service';
+import { readJob, updateJob } from './jobStore.service';
 import { outputFile, repoRoot } from './paths';
 
 /**
@@ -20,7 +20,10 @@ export function startRenderJob(job: RenderJob, clipPaths: string[]): void {
     '--type', job.type,
     '--desc', job.description,
     '-o', outputFile(job.id),
+    '--duration', String(job.durationSec),
+    '--speed', job.speedUp ? 'auto' : 'off',
   ];
+  if (!job.autoRotate) args.push('--no-auto-rotate');
   if (job.productName) args.push('--product', job.productName);
   if (job.cta) args.push('--cta', job.cta);
   args.push(...clipPaths);
@@ -34,8 +37,15 @@ export function startRenderJob(job: RenderJob, clipPaths: string[]): void {
   };
 
   createInterface({ input: child.stdout }).on('line', (line) => {
-    const patch = parseCliLine(line);
-    if (patch) enqueue(patch);
+    const parsed = parseCliLine(line);
+    if (!parsed) return;
+    const { note, ...patch } = parsed;
+    if (note) {
+      chain = chain
+        .then(async () => updateJob(job.id, { notes: [...((await readJob(job.id))?.notes ?? []), note] }))
+        .catch((err) => console.error(err));
+    }
+    if (Object.keys(patch).length > 0) enqueue(patch);
   });
 
   let stderr = '';

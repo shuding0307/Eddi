@@ -18,13 +18,13 @@ export const VIDEO_TYPE_INFO: Record<VideoType, VideoTypeInfo> = {
   reaction: {
     id: 'reaction',
     label: '반응형',
-    summary: '얼굴 반응과 사용 장면을 섞은 영상. 가장 인상적인 반응을 맨 앞에 둡니다.',
+    summary: '얼굴 반응과 사용 장면을 섞은 영상. 가장 인상적인 반응 장면을 잘라 맨 앞에 훅으로 넣어요.',
     clipHint: '얼굴 반응 클립과 사용 장면 클립을 함께 올려 주세요.',
   },
   'product-demo': {
     id: 'product-demo',
     label: '제품 시연',
-    summary: '제품을 보여 주는 영상. 도입, 시연, 결과 순서로 짧게 정리합니다.',
+    summary: '제품을 보여 주는 영상. 도입, 시연, 결과 순서로 정리하고 말 없는 시연 장면은 배속으로 빠르게 보여 줘요.',
     clipHint: '시연 장면 클립을 여러 개 올려 주세요. 말이 없어도 됩니다.',
   },
 };
