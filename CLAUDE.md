@@ -10,9 +10,10 @@
 ## 스택 (plan.md 7절 기준, 제안 단계)
 
 - 웹앱: Next.js + Supabase (인증, DB, Storage)
-- 영상 처리: FFmpeg, STT(Whisper 또는 클라우드), 얼굴 검출(MediaPipe 등), 자막·템플릿은 Remotion 또는 ASS
+- 영상 처리: FFmpeg, STT(Whisper 또는 클라우드), 얼굴 검출(MediaPipe 등). 자막·카드는 `@napi-rs/canvas` PNG + FFmpeg overlay (Remotion은 라이선스 때문에 보류, 이 맥의 FFmpeg는 libass 없음)
 - 렌더 워커: 서버리스 함수가 아닌 별도 컨테이너 워커 + 작업 큐. 상태는 `render_jobs` 테이블
-- 아직 코드가 없다. 로드맵 1단계는 웹 UI 없이 스크립트로 "클립 1개 → 무음 컷 + 자막 + 9:16 mp4" 검증이다.
+- 코어 파이프라인은 `packages/core` (`npm test`, `npm run eddi -w @eddi/core -- run ...`). 진행 상황은 `docs/dev-plan.md` 체크리스트.
+- 테스트 영상은 `packages/core/scripts/make-fixtures.ts` 가 lavfi + `say` 로 생성한다 (macOS 전용, 다른 OS에서는 해당 테스트를 건너뜀).
 
 ## 설계 원칙
 
@@ -20,7 +21,7 @@
 - 입력은 영상 유형(사용자 선택, 필수) + 클립 여러 개 + 영상 설명. LLM 편집 계획은 선택한 유형의 규칙 안에서만 동작하고, 출력은 스키마로 검증한 편집 JSON이다. 실패 시 기본 규칙으로 되돌린다.
 - STT·LLM·이미지 이해는 인터페이스 뒤에 두어 제공자를 교체할 수 있게 하고, 키가 없을 때는 mock 구현으로 돌아가게 한다.
 - 개발 순서는 토킹헤드 → 반응형 → 제품 시연.
-- MVP 범위는 plan.md 5절 표를 넘기지 않는다. 타임라인 편집, 훅 자동 추천은 V2 이후.
+- MVP 범위는 plan.md 5절 표를 넘기지 않는다. 타임라인 편집, 훅 추천 정교화는 V2 이후 (MVP는 AI 편집 계획의 1차 지원까지).
 - COLLAPIA 저장소와 분리된 프로젝트다. COLLAPIA 코드나 `docs/spec/` 을 이 저장소에서 수정하지 않는다.
 
 ## 브랜치·커밋

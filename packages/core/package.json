@@ -1,0 +1,24 @@
+{
+  "name": "@eddi/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "eddi": "tsx src/cli.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^4.1.12"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "zod": "^4.6.7"
+  },
+  "bin": {
+    "eddi": "./src/cli.ts"
+  }
+}

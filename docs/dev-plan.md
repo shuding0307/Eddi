@@ -1,0 +1,69 @@
+# 개발 계획
+
+기획은 `docs/plan.md`. 이 문서는 구현 순서와 기술 결정만 다룬다. 마일스톤 하나가 브랜치 하나, PR 하나다.
+
+## 기술 결정
+
+| 항목 | 결정 | 이유 |
+|---|---|---|
+| 언어·구조 | TypeScript, npm workspaces (`packages/*`, 이후 `apps/web`) | 웹앱과 워커가 같은 편집 JSON 스키마를 공유 |
+| 스키마 검증 | zod | LLM 출력 검증, 웹·워커 공용 타입 |
+| 테스트 | vitest | |
+| 영상 편집 | FFmpeg (컷, concat, 9:16 크롭, loudnorm) | 이 맥의 FFmpeg 9.0.2는 libass·freetype 없음 → 자막 번인에 쓰지 않음 |
+| 자막·템플릿 | `@napi-rs/canvas` 로 자막·카드를 PNG 로 그리고 FFmpeg `overlay` 로 합성 | libass 없이 동작, Remotion 상업 라이선스 이슈 회피. 애니메이션 자막이 필요해지면 Remotion 재검토 |
+| AI 제공자 | `SttProvider`, `PlannerProvider`, `FrameDescriber` 인터페이스 + mock | 키 없이 개발·테스트, 제공자는 나중에 교체 |
+| 테스트 영상 | `ffmpeg lavfi` 합성 영상 + macOS `say -v Yuna` 한국어 음성 | 저작권·동의 문제 없는 샘플 |
+
+## 파이프라인 모듈 (`packages/core`)
+
+```
+analyze (ffprobe, silencedetect, 프레임 샘플)
+  → transcribe (SttProvider)
+  → plan (PlannerProvider, 실패 시 fallbackPlan)
+  → edit (FFmpeg: 컷 + concat + 9:16 + loudnorm → base.mp4)
+  → compose (canvas PNG + FFmpeg overlay: 자막·제품명·CTA → final.mp4)
+```
+
+중간 산출물은 모두 JSON/파일로 남겨 단계별로 다시 실행할 수 있게 한다.
+
+## 편집 JSON (`EditPlan`)
+
+- `version`, `type` (talking-head | reaction | product-demo)
+- `description`: 사용자가 입력한 영상 설명
+- `clips[]`: 클립 id, 경로, 길이, 회전·해상도
+- `timeline[]`: `{ clipId, start, end }` 순서대로 이어 붙일 구간
+- `captions[]`: `{ start, end, text, emphasis? }` 최종 타임라인 기준
+- `template`: `{ id, subtitleStyle, productName?, cta?, logo?, bgm? }`
+- 길이 상한 60초, 구간은 클립 길이 안, 시간 순서·겹침 검사를 스키마 검증에 포함
+
+## 마일스톤
+
+| # | 브랜치 | 내용 | 완료 기준 |
+|---|---|---|---|
+| M1 | `feat/core-pipeline` | 스키마, 분석, mock 제공자, fallback 계획, FFmpeg 편집, 자막·카드 합성, CLI | 합성 영상 여러 개 + 설명 → 9:16 mp4 한 개, 테스트 통과 |
+| M2 | `feat/ai-providers` | 실제 STT·LLM·프레임 이해 연결, 설명 기반 STT 힌트, 계획 재시도·검증 | 실제 샘플 3종으로 품질, 처리 시간, 건당 원가 측정 기록 |
+| M3 | `feat/web-app` | Next.js, Supabase 인증·Storage, 서명 URL 업로드, 유형·설명 입력, `render_jobs`, 진행률 | 브라우저에서 업로드 → 결과 다운로드 |
+| M4 | `feat/render-worker` | 컨테이너 워커, 작업 큐, 동시 처리 제한, 길이·용량 상한 | 웹에서 만든 작업이 워커에서 처리됨 |
+| M5 | `feat/templates-captions-edit` | 유형별 템플릿 2~3개, 자막 스타일 3개, 자막 텍스트 수정, BGM | MVP 범위 5절 충족 |
+| M6 | `feat/billing` | 무료 체험(워터마크), 구독 또는 크레딧 | 가격·사업자 요건 확정 후 |
+
+M2~M4는 키·계정(Anthropic/STT, Supabase, 배포처)이 있어야 끝낼 수 있다. 없을 때는 mock으로 코드를 먼저 완성하고, 실제 연결 테스트만 보류한다.
+
+## M1 작업 순서
+
+1. [x] 워크스페이스, TS, vitest 설정
+2. [x] `EditPlan` 스키마와 검증 + 테스트
+3. [x] 테스트 영상 생성 스크립트 (lavfi + `say`) — `npx tsx packages/core/scripts/make-fixtures.ts .work/fixtures`
+4. [x] analyze: ffprobe 메타데이터(회전 포함), 무음 구간
+5. [x] 인터페이스와 mock (STT는 고정 대본, Planner는 규칙 기반)
+6. [x] fallbackPlan: 업로드 순서, 무음 제거, 60초 상한
+7. [x] edit: 구간 컷, concat, 9:16 중앙 크롭(얼굴 크롭은 M5), loudnorm -14 LUFS
+8. [x] compose: 자막 3스타일(clean, bold-highlight, box) + 제품명·CTA 카드, canvas PNG + FFmpeg overlay
+9. [x] CLI: `eddi run --type <유형> --desc "<설명>" <클립...> -o out.mp4` — 자막 합성(8단계) 전까지는 편집 결과만 출력
+
+## 열린 항목
+
+- 얼굴 중심 크롭: M1은 중앙 크롭, MediaPipe 연동은 M5
+- 자막 폰트: 지금은 시스템 폰트(Apple SD Gothic Neo). 서버 컨테이너용으로 OFL 한글 폰트(Pretendard 등)를 번들해야 함 (M4)
+- BGM 믹싱: M5
+- AI 제공자 선택: M2 시작 시 결정
