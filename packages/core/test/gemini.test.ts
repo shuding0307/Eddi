@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { loadDotEnv } from "../src/env.js";
 import { createUsageMeter } from "../src/claude/client.js";
 import {
   DEFAULT_GEMINI_MODEL,
@@ -12,6 +13,8 @@ import { planWithFallback } from "../src/plan.js";
 import type { ClipAnalysis, PlannerInput } from "../src/providers.js";
 import { createProviders } from "../src/providers-select.js";
 import { MAX_DURATION_SEC } from "../src/schema.js";
+
+loadDotEnv();
 
 const clip = (id: string, duration: number) => ({
   id,
