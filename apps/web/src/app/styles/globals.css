@@ -1,0 +1,15 @@
+@import 'tailwindcss';
+@import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
+
+@theme {
+  --font-sans: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui,
+    sans-serif;
+  --color-ink: #16161d;
+  --color-paper: #f7f6f2;
+  --color-accent: #e5483a;
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+}

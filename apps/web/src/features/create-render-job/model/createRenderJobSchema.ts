@@ -1,0 +1,41 @@
+import { z } from 'zod';
+
+import { VIDEO_TYPES } from '@/entities/video-type';
+import { MAX_CLIPS, MAX_CLIP_MB, MAX_DESCRIPTION_LENGTH } from '@/shared/config';
+
+export const createRenderJobSchema = z.object({
+  type: z.enum(VIDEO_TYPES, { message: '영상 유형을 선택해 주세요.' }),
+  description: z
+    .string()
+    .trim()
+    .min(1, '어떤 영상인지 설명을 적어 주세요.')
+    .max(MAX_DESCRIPTION_LENGTH, `설명은 ${MAX_DESCRIPTION_LENGTH}자까지 적을 수 있어요.`),
+  productName: z.string().trim().max(60).optional(),
+  cta: z.string().trim().max(60).optional(),
+  clips: z
+    .array(
+      z
+        .instanceof(File)
+        .refine((f) => f.type.startsWith('video/'), '영상 파일만 올릴 수 있어요.')
+        .refine((f) => f.size <= MAX_CLIP_MB * 1024 * 1024, `클립 하나는 ${MAX_CLIP_MB}MB 이하여야 해요.`),
+    )
+    .min(1, '클립을 한 개 이상 올려 주세요.')
+    .max(MAX_CLIPS, `클립은 ${MAX_CLIPS}개까지 올릴 수 있어요.`),
+});
+
+export type CreateRenderJobInput = z.infer<typeof createRenderJobSchema>;
+
+/** FormData 를 스키마 입력 모양으로 바꾼다. 빈 문자열 선택 항목은 없는 것으로 본다. */
+export function readCreateRenderJobForm(form: FormData) {
+  const text = (key: string) => {
+    const v = form.get(key);
+    return typeof v === 'string' && v.trim() ? v : undefined;
+  };
+  return {
+    type: form.get('type'),
+    description: form.get('description') ?? '',
+    productName: text('productName'),
+    cta: text('cta'),
+    clips: form.getAll('clips').filter((f): f is File => f instanceof File && f.size > 0),
+  };
+}
