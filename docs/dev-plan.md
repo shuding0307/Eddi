@@ -69,7 +69,7 @@ M2~M4는 키·계정(Anthropic/STT, Supabase, 배포처)이 있어야 끝낼 수
 4. [x] CLI 제공자 선택: `ANTHROPIC_API_KEY`(또는 `ANTHROPIC_AUTH_TOKEN`) 가 있으면 Claude, 없으면 mock. 토큰 사용량 출력
 5. [x] fake client 단위 테스트 + 키가 있을 때만 도는 라이브 테스트
 6. [ ] 실제 API 호출 검증 (키 필요): 라이브 테스트 실행, 샘플 3종으로 품질·처리 시간·건당 원가 기록
-7. [ ] STT 제공자 연결 (사용자 결정 대기: OpenAI Whisper API / 클라우드 STT / 로컬 whisper). 지금은 `MockStt`
+7. [x] STT: 로컬 whisper.cpp (`packages/core/src/stt/whisper-cpp.ts`). 모델 파일이 있으면 자동 사용, 없으면 `MockStt`. 설치: `brew install whisper-cpp` + `ggml-small.bin` 을 `~/.cache/eddi/models/` 에 (경로는 `EDDI_WHISPER_MODEL`). 확인한 한계: 단어 시각이 앞 무음을 포함해 늘어나고, 고유명사 오인식("구매링크"→"구메링크")이 있어 LLM 용어 교정이 필요
 8. [ ] 모델·effort 비교: 편집 계획은 `medium` effort 로 시작. 원가가 높으면 Sonnet 5.5 등과 품질·비용 비교 (Opus 5.5 $4/$20, Sonnet 5.5 $2/$10 per MTok)
 
 ## 열린 항목
@@ -77,4 +77,4 @@ M2~M4는 키·계정(Anthropic/STT, Supabase, 배포처)이 있어야 끝낼 수
 - 얼굴 중심 크롭: M1은 중앙 크롭, MediaPipe 연동은 M5
 - 자막 폰트: 지금은 시스템 폰트(Apple SD Gothic Neo). 서버 컨테이너용으로 OFL 한글 폰트(Pretendard 등)를 번들해야 함 (M4)
 - BGM 믹싱: M5
-- AI 제공자: LLM·이미지 이해는 Claude 로 구현. STT 는 미정
+- AI 제공자: LLM·이미지 이해는 Claude 로 구현(Gemini 로 교체 결정, 아래 참고). STT 는 로컬 whisper.cpp
