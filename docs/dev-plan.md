@@ -77,4 +77,12 @@ M2~M4는 키·계정(Anthropic/STT, Supabase, 배포처)이 있어야 끝낼 수
 - 얼굴 중심 크롭: M1은 중앙 크롭, MediaPipe 연동은 M5
 - 자막 폰트: 지금은 시스템 폰트(Apple SD Gothic Neo). 서버 컨테이너용으로 OFL 한글 폰트(Pretendard 등)를 번들해야 함 (M4)
 - BGM 믹싱: M5
-- AI 제공자: LLM·이미지 이해는 Claude 로 구현(Gemini 로 교체 결정, 아래 참고). STT 는 로컬 whisper.cpp
+- AI 제공자: LLM·이미지 이해는 Gemini(`gemini-3.8-flash`, `EDDI_MODEL` 로 변경)가 기본이고 Claude 는 대체 구현으로 유지. 우선순위: `GEMINI_API_KEY` > `ANTHROPIC_API_KEY` > mock. STT 는 로컬 whisper.cpp
+
+## M2b. Gemini 제공자 (`feat/gemini-providers`)
+
+1. [x] `GeminiPlanner`, `GeminiFrameDescriber` (`packages/core/src/gemini/`). 프롬프트·출력 스키마는 Claude 와 공유, 구조화 출력은 `responseJsonSchema`. 프레임은 이미지로 전달(영상 직접 입력은 쓰지 않음)
+2. [x] 제공자 선택: `GEMINI_API_KEY`(또는 `GOOGLE_API_KEY`) 우선, 없으면 Claude, 없으면 mock
+3. [x] fake client 테스트 + 키가 있을 때만 도는 라이브 테스트
+4. [ ] 실제 API 검증: 요청 형태(`responseJsonSchema`, 생각 토큰 집계)는 SDK 타입 기준이고 라이브 미확인
+5. [ ] 샘플 3종 품질·시간·원가 기록, `gemini-3.8-flash` vs `gemini-3.5-flash-lite` 비교
