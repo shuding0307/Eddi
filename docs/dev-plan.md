@@ -84,5 +84,7 @@ M2~M4는 키·계정(Anthropic/STT, Supabase, 배포처)이 있어야 끝낼 수
 1. [x] `GeminiPlanner`, `GeminiFrameDescriber` (`packages/core/src/gemini/`). 프롬프트·출력 스키마는 Claude 와 공유, 구조화 출력은 `responseJsonSchema`. 프레임은 이미지로 전달(영상 직접 입력은 쓰지 않음)
 2. [x] 제공자 선택: `GEMINI_API_KEY`(또는 `GOOGLE_API_KEY`) 우선, 없으면 Claude, 없으면 mock
 3. [x] fake client 테스트 + 키가 있을 때만 도는 라이브 테스트
-4. [ ] 실제 API 검증: 요청 형태(`responseJsonSchema`, 생각 토큰 집계)는 SDK 타입 기준이고 라이브 미확인
-5. [ ] 샘플 3종 품질·시간·원가 기록, `gemini-3.8-flash` vs `gemini-3.5-flash-lite` 비교
+4. [x] 실제 API 검증(`.env` 의 `GEMINI_API_KEY`, CLI 가 자동 로드): 라이브 테스트 통과, 로컬 whisper + `gemini-3.8-flash` 로 샘플 3클립 끝까지 생성. 편집 계획 1회가 입력 약 1천·출력 약 1.2천 토큰(생각 토큰 포함), 약 $0.005
+5. [ ] 실제 영상 샘플 3종 품질·시간·원가 기록, `gemini-3.8-flash` vs `gemini-3.5-flash-lite` 비교
+
+- whisper 는 무음에서 "감사합니다" 같은 문장을 지어낸다. 무음 구간에서만 나온 단어는 `dropSilentWords` 로 지워 프레임 설명 경로로 넘긴다.

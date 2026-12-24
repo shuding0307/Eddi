@@ -3,8 +3,11 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { composeVideo } from "./compose.js";
 import { runPipeline } from "./pipeline.js";
+import { loadDotEnv } from "./env.js";
 import { createProviders } from "./providers-select.js";
 import { SubtitleStyle, VideoType } from "./schema.js";
+
+loadDotEnv();
 
 const USAGE = `사용법: eddi run --type <talking-head|reaction|product-demo> --desc "<영상 설명>" -o <out.mp4> <클립...>
 
