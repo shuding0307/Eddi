@@ -64,8 +64,8 @@ const input = (extra: Partial<PlannerInput> = {}): PlannerInput => ({
 
 const output = (over: Partial<PlannerOutput> = {}): PlannerOutput => ({
   timeline: [
-    { clipId: "a", start: 1.85, end: 4.85 },
-    { clipId: "b", start: 0, end: 4 },
+    { clipId: "a", start: 1.85, end: 4.85, speed: 1 },
+    { clipId: "b", start: 0, end: 4, speed: 1 },
   ],
   corrections: [{ from: "보조배더리를", to: "보조배터리를" }],
   emphasis: ["보조배터리를"],
@@ -132,7 +132,7 @@ describe("applyCorrections / assemblePlan", () => {
   });
 
   it("clamps a segment that overshoots the clip", () => {
-    const plan = assemblePlan(input(), output({ timeline: [{ clipId: "b", start: 0, end: 99 }] })) as {
+    const plan = assemblePlan(input(), output({ timeline: [{ clipId: "b", start: 0, end: 99, speed: 1 }] })) as {
       timeline: { end: number }[];
     };
     expect(plan.timeline[0]!.end).toBe(6);
@@ -177,7 +177,7 @@ describe("ClaudePlanner", () => {
   });
 
   it("retries with the validation error as feedback, then succeeds", async () => {
-    const bad = output({ timeline: [{ clipId: "zzz", start: 0, end: 2 }] });
+    const bad = output({ timeline: [{ clipId: "zzz", start: 0, end: 2, speed: 1 }] });
     const { create, requests } = fake(reply(bad), reply(output()));
     const result = await planWithFallback(new ClaudePlanner({ create }), input());
 
@@ -281,7 +281,7 @@ describe.skipIf(process.platform !== "darwin")("with generated clips", () => {
         clips: { id: string; speechRanges: { start: number; end: number }[] }[];
       };
       const timeline = body.clips.flatMap((c) =>
-        c.speechRanges.slice(0, 1).map((r) => ({ clipId: c.id, start: r.start, end: Math.min(r.end, r.start + 4) })),
+        c.speechRanges.slice(0, 1).map((r) => ({ clipId: c.id, start: r.start, end: Math.min(r.end, r.start + 4), speed: 1 })),
       );
       return reply(output({ timeline, corrections: [], emphasis: [], productName: "스마트 보조배터리" }));
     };

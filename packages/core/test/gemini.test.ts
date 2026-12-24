@@ -50,7 +50,7 @@ const input = (): PlannerInput => ({
 });
 
 const out = JSON.stringify({
-  timeline: [{ clipId: "a", start: 1.85, end: 5 }],
+  timeline: [{ clipId: "a", start: 1.85, end: 5, speed: 1 }],
   corrections: [{ from: "보조배더리", to: "보조배터리" }],
   emphasis: ["보조배터리"],
   subtitleStyle: "clean",

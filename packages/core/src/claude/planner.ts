@@ -2,7 +2,7 @@ import { z } from "zod";
 import { invertRanges } from "../analyze.js";
 import { buildCaptions, defaultTemplate } from "../fallback.js";
 import type { ClipAnalysis, PlannerInput, PlannerProvider, Transcript } from "../providers.js";
-import { type Caption, SubtitleStyle, type VideoType } from "../schema.js";
+import { type Caption, MAX_SPEED, SubtitleStyle, type VideoType } from "../schema.js";
 import { type ClaudeOptions, callClaude, textOf } from "./client.js";
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
@@ -14,6 +14,8 @@ export const PlannerOutput = z.object({
       clipId: z.string(),
       start: z.number(),
       end: z.number(),
+      /** 재생 배속. 말하는 구간은 1, 말 없는 시연 장면만 1.5~3 */
+      speed: z.number(),
     }),
   ),
   corrections: z.array(z.object({ from: z.string(), to: z.string() })),
@@ -36,12 +38,12 @@ const TYPE_RULES: Record<VideoType, string> = {
   "talking-head":
     "토킹헤드: 한 사람이 카메라에 말하는 영상이다. 무음, 군더더기(음/어), NG 테이크를 빼고 말의 순서를 유지한다. 설명이 순서를 바꾸라고 하지 않으면 클립 순서를 바꾸지 않는다. 훅 구간은 따로 만들지 않는다.",
   reaction:
-    "반응형: 얼굴 클립(반응)과 사용 클립(제품 사용 장면)으로 이루어진다. 얼굴 클립에서 가장 인상적인 약 3초 구간을 맨 앞에 훅으로 두고, 이어서 사용 클립을 보여 준 뒤, 나머지 반응을 붙인다. 훅은 문장 중간에서 끊기지 않게 한다.",
+    "반응형: 얼굴 클립(반응)과 사용 클립(제품 사용 장면)으로 이루어진다. timeline 의 첫 구간은 반드시 훅이어야 한다: 얼굴 클립에서 가장 인상적인 반응 장면을 3~4초(5초 이하)로 잘라 맨 앞에 둔다. 훅은 영상 뒤쪽의 장면을 가져와도 되고, 문장 중간에서 끊기지 않게 한다. 이어서 사용 클립을 보여 준 뒤 나머지 반응을 붙인다.",
   "product-demo":
-    "제품 시연: 시연 클립 여러 개로 이루어진다. 도입, 시연, 결과 순서로 배치하고 구간 하나는 2~8초로 정리한다. 말이 없는 클립은 장면 설명을 보고 필요한 부분만 쓴다. 말이 없으면 자막은 비워 둬도 된다.",
+    "제품 시연: 시연 클립 여러 개로 이루어진다. 도입, 시연, 결과 순서로 배치하고 구간 하나는 출력 기준 2~8초로 정리한다. 말이 없는 클립은 장면 설명을 보고 필요한 부분만 쓴다. 말이 없으면 자막은 비워 둬도 된다.",
 };
 
-export function buildSystemPrompt(type: VideoType): string {
+export function buildSystemPrompt(type: VideoType, allowSpeedUp = false): string {
   return [
     "너는 한국어 숏폼 영상 편집자다. 크리에이터가 올린 클립과 설명을 보고, 9:16 숏폼의 편집 계획을 JSON 으로 낸다.",
     "",
@@ -49,7 +51,11 @@ export function buildSystemPrompt(type: VideoType): string {
     "",
     "공통 규칙:",
     "- timeline 은 최종 영상에 나오는 순서대로 { clipId, start, end } 를 나열한다. 시간은 해당 클립 안의 초 단위다.",
-    "- 모든 구간은 0 <= start < end <= 클립 길이 이고, 구간 길이의 합은 maxDuration 이하여야 한다.",
+    "- 모든 구간은 0 <= start < end <= 클립 길이 이다.",
+    "- 길이: 출력 길이는 구간마다 (end - start) / speed 이고, 그 합은 maxDuration(사용자가 정한 영상 길이)을 절대 넘으면 안 된다. 재료가 충분하면 maxDuration 의 90~100% 에 가깝게 채우고, 부족하면 억지로 채우지 않는다.",
+    allowSpeedUp
+      ? "- speed: 말하는 구간은 항상 1. 말이 없는 시연 장면(조립, 사용, 충전 과정 등)은 1.5~3 으로 빠르게 보여 줘서 더 많은 장면을 담는다. 최대 4."
+      : "- speed 는 항상 1 로 한다.",
     "- 가능하면 speechRanges(말하는 구간) 안에서 자르고, 구간 경계는 transcript 문장 경계에 맞춘다. 문장 중간에서 끊지 않는다.",
     "- 같은 내용을 반복한 NG 테이크는 마지막(가장 잘 말한) 테이크만 쓴다.",
     "- corrections: transcript 단어 중 영상 설명에 나온 제품명·고유명사·외래어와 다르게 인식된 것을 { from, to } 로 고친다. from 은 transcript 에 나온 단어 그대로여야 한다. 확실하지 않으면 고치지 않는다.",
@@ -97,6 +103,7 @@ export function buildUserPrompt(input: PlannerInput): string {
     type: input.type,
     description: input.description || "(없음)",
     maxDuration: input.maxDuration,
+    speedUpAllowed: Boolean(input.allowSpeedUp),
     clips: input.analyses.map(describeClip),
   };
   const parts = ["아래 입력으로 편집 계획을 내라.", "", JSON.stringify(body, null, 2)];
@@ -130,10 +137,12 @@ export function assemblePlan(input: PlannerInput, out: PlannerOutput): unknown {
   const durations = new Map(input.analyses.map((a) => [a.clip.id, a.clip.duration]));
   const timeline = out.timeline.map((s) => {
     const max = durations.get(s.clipId);
+    const speed = input.allowSpeedUp ? Math.min(MAX_SPEED, Math.max(1, s.speed)) : 1;
     return {
       clipId: s.clipId,
       start: round(Math.max(0, s.start)),
       end: round(max === undefined ? s.end : Math.min(max, s.end)),
+      ...(speed > 1 ? { speed: round(speed) } : {}),
     };
   });
 
@@ -148,6 +157,7 @@ export function assemblePlan(input: PlannerInput, out: PlannerOutput): unknown {
     description: input.description,
     clips: input.analyses.map((a) => a.clip),
     timeline,
+    maxDuration: input.maxDuration,
     captions,
     template: {
       ...defaultTemplate(input.type),
@@ -164,7 +174,7 @@ export class ClaudePlanner implements PlannerProvider {
   async plan(input: PlannerInput): Promise<unknown> {
     const response = await callClaude(this.opts, "plan", {
       max_tokens: 16000,
-      system: buildSystemPrompt(input.type),
+      system: buildSystemPrompt(input.type, input.allowSpeedUp),
       messages: [{ role: "user", content: buildUserPrompt(input) }],
       output_config: {
         effort: this.opts.effort ?? "medium",

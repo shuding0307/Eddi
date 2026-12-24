@@ -16,7 +16,7 @@ export class GeminiPlanner implements PlannerProvider {
     const text = await callGemini(this.opts, "plan", {
       contents: [{ role: "user", parts: [{ text: buildUserPrompt(input) }] }],
       config: {
-        systemInstruction: buildSystemPrompt(input.type),
+        systemInstruction: buildSystemPrompt(input.type, input.allowSpeedUp),
         maxOutputTokens: 16000,
         responseMimeType: "application/json",
         responseJsonSchema: plannerJsonSchema(),
