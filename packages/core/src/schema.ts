@@ -50,9 +50,14 @@ export const Caption = z
   .refine((c) => c.end > c.start, { message: "end must be greater than start" });
 export type Caption = z.infer<typeof Caption>;
 
+export const CaptionPosition = z.enum(["top", "middle", "bottom"]);
+export type CaptionPosition = z.infer<typeof CaptionPosition>;
+
 export const Template = z.object({
   id: z.string().min(1),
   subtitleStyle: SubtitleStyle,
+  /** 자막 세로 위치. 생략하면 아래쪽. */
+  captionPosition: CaptionPosition.optional(),
   productName: z.string().optional(),
   cta: z.string().optional(),
   logo: z.string().optional(),
@@ -70,6 +75,13 @@ export const EditPlan = z
     /** 사용자가 정한 영상 길이 상한(초). 생략하면 60초. */
     maxDuration: z.number().positive().max(MAX_DURATION_SEC).optional(),
     captions: z.array(Caption),
+    /** 자막을 다시 만들 때(컷 구간을 고쳤을 때) 되살릴 용어 교정과 강조 단어 */
+    captionHints: z
+      .object({
+        corrections: z.array(z.object({ from: z.string(), to: z.string() })),
+        emphasis: z.array(z.string()),
+      })
+      .optional(),
     template: Template,
   })
   .superRefine((plan, ctx) => {

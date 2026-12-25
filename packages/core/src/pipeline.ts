@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { detectSilence, probeClip } from "./analyze.js";
 import { runEdit } from "./edit.js";
@@ -11,11 +11,13 @@ import type {
   OrientationDetector,
   PlannerProvider,
   SttProvider,
+  Transcript,
 } from "./providers.js";
+import { type RetakeGroup, applyRetakeChoices, detectRetakes } from "./retakes.js";
 import { EditPlan, MAX_DURATION_SEC, type Template, type VideoType } from "./schema.js";
 import { dropSilentWords } from "./transcript.js";
 
-export type PipelineOptions = {
+export type PlanStageOptions = {
   type: VideoType;
   description: string;
   clipPaths: string[];
@@ -32,22 +34,44 @@ export type PipelineOptions = {
   autoRotate?: boolean;
   /** 사용자가 입력한 템플릿 값(제품명, CTA, 자막 스타일 등). 계획의 기본값보다 우선한다. */
   template?: Partial<Template>;
-  /** 자막·템플릿 합성 단계. 없으면 편집 결과(base)를 그대로 출력한다. */
-  compose?: (plan: EditPlan, basePath: string, outPath: string) => Promise<void>;
   onStep?: (step: string) => void;
   /** 진행 중 알려 줄 만한 일(회전 보정 등) */
   onInfo?: (message: string) => void;
 };
 
-export type PipelineResult = {
-  plan: EditPlan;
-  planPath: string;
-  outPath: string;
-  planSource: PlanResult["source"];
-  planErrors: string[];
+export type RenderStageOptions = {
+  /** 자막·템플릿 합성 단계. 없으면 편집 결과(base)를 그대로 출력한다. */
+  compose?: (plan: EditPlan, basePath: string, outPath: string) => Promise<void>;
+  onStep?: (step: string) => void;
 };
 
-export async function runPipeline(opts: PipelineOptions): Promise<PipelineResult> {
+export type PipelineOptions = PlanStageOptions & RenderStageOptions;
+
+/** 단계 사이에 남기는 파일. 모두 출력 파일 경로에서 확장자를 뺀 이름에 붙는다. */
+export function stagePaths(outPath: string) {
+  const base = outPath.replace(/\.[^.]+$/, "");
+  return {
+    plan: `${base}.plan.json`,
+    review: `${base}.review.json`,
+    transcripts: `${base}.transcripts.json`,
+    base: `${base}.base.mp4`,
+  };
+}
+
+/** 검토 화면에 필요한 것: 반복 테이크 묶음과 지금 고른 후보 */
+export type ReviewState = { groups: RetakeGroup[]; choices: Record<string, number> };
+
+export type PlanStageResult = {
+  plan: EditPlan;
+  planPath: string;
+  planSource: PlanResult["source"];
+  planErrors: string[];
+  /** 토킹헤드에서 같은 말을 반복한 곳. 없으면 빈 배열 */
+  review: ReviewState;
+};
+
+/** 1~2단계: 클립 분석 → 컷 편집 계획. 계획·대본·검토 파일을 쓰고 영상은 만들지 않는다. */
+export async function planStage(opts: PlanStageOptions): Promise<PlanStageResult> {
   const {
     type,
     description,
@@ -61,7 +85,6 @@ export async function runPipeline(opts: PipelineOptions): Promise<PipelineResult
     allowSpeedUp = type === "product-demo",
     autoRotate = true,
     template,
-    compose,
     onStep = () => {},
     onInfo = () => {},
   } = opts;
@@ -102,27 +125,73 @@ export async function runPipeline(opts: PipelineOptions): Promise<PipelineResult
     allowSpeedUp,
   });
 
-  const plan = template
+  let plan = template
     ? EditPlan.parse({ ...result.plan, template: { ...result.plan.template, ...template } })
     : result.plan;
 
-  const planPath = outPath.replace(/\.[^.]+$/, "") + ".plan.json";
-  await writeFile(planPath, JSON.stringify(plan, null, 2));
+  // 같은 말을 여러 번 한 곳은 기본 선택(마지막 테이크)을 적용해 두고, 사람이 바꿀 수 있게 남긴다.
+  const transcripts = analyses.flatMap((a) => (a.transcript ? [a.transcript] : []));
+  const durations = new Map(analyses.map((a) => [a.clip.id, a.clip.duration]));
+  const groups = type === "talking-head" ? detectRetakes(transcripts, durations) : [];
+  if (groups.length > 0) {
+    plan = applyRetakeChoices(plan, groups, {}, transcripts);
+    onInfo(`같은 말을 반복한 곳이 ${groups.length}군데 있어요. 어느 테이크를 쓸지 확인해 주세요`);
+  }
+
+  const paths = stagePaths(outPath);
+  const review: ReviewState = { groups, choices: Object.fromEntries(groups.map((g) => [g.id, g.picked])) };
+  await writeFile(paths.plan, JSON.stringify(plan, null, 2));
+  await writeFile(paths.transcripts, JSON.stringify(transcripts, null, 2));
+  await writeFile(paths.review, JSON.stringify(review, null, 2));
+
+  return { plan, planPath: paths.plan, planSource: result.source, planErrors: result.errors, review };
+}
+
+/** 검토 결과 반영: 고른 테이크로 컷 구간과 자막을 다시 만들어 계획 파일을 덮어쓴다. */
+export async function applyReview(outPath: string, choices: Record<string, number>): Promise<EditPlan> {
+  const paths = stagePaths(outPath);
+  const plan = EditPlan.parse(JSON.parse(await readFile(paths.plan, "utf8")));
+  const review = JSON.parse(await readFile(paths.review, "utf8")) as ReviewState;
+  const transcripts = JSON.parse(await readFile(paths.transcripts, "utf8")) as Transcript[];
+  for (const g of review.groups) {
+    const pick = choices[g.id];
+    if (pick !== undefined && !(Number.isInteger(pick) && pick >= 0 && pick < g.candidates.length)) {
+      throw new Error(`${g.id}: 후보 ${pick} 가 없습니다`);
+    }
+  }
+  const next = applyRetakeChoices(plan, review.groups, choices, transcripts);
+  await writeFile(paths.plan, JSON.stringify(next, null, 2));
+  await writeFile(paths.review, JSON.stringify({ ...review, choices: { ...review.choices, ...choices } }, null, 2));
+  return next;
+}
+
+/** 3~5단계: 계획대로 컷 편집(배속 포함) → 자막·카드 합성. 계획만 읽고 분석 결과는 쓰지 않는다. */
+export async function renderStage(plan: EditPlan, outPath: string, opts: RenderStageOptions = {}): Promise<void> {
+  const { compose, onStep = () => {} } = opts;
+  await mkdir(dirname(outPath), { recursive: true });
 
   onStep("edit");
-  const basePath = compose ? outPath.replace(/\.[^.]+$/, "") + ".base.mp4" : outPath;
+  const basePath = compose ? stagePaths(outPath).base : outPath;
   await runEdit(plan, basePath);
 
   if (compose) {
     onStep("compose");
     await compose(plan, basePath, outPath);
   }
+}
 
-  return {
-    plan,
-    planPath,
-    outPath,
-    planSource: result.source,
-    planErrors: result.errors,
-  };
+export async function readPlan(outPath: string): Promise<EditPlan> {
+  return EditPlan.parse(JSON.parse(await readFile(stagePaths(outPath).plan, "utf8")));
+}
+
+export type PipelineResult = PlanStageResult & { outPath: string };
+
+/** 계획부터 렌더까지 한 번에. 반복 테이크는 기본 선택으로 진행한다. */
+export async function runPipeline(opts: PipelineOptions): Promise<PipelineResult> {
+  const planned = await planStage(opts);
+  await renderStage(planned.plan, opts.outPath, {
+    ...(opts.compose ? { compose: opts.compose } : {}),
+    ...(opts.onStep ? { onStep: opts.onStep } : {}),
+  });
+  return { ...planned, outPath: opts.outPath };
 }

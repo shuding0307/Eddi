@@ -4,13 +4,14 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { type SKRSContext2D, createCanvas } from "@napi-rs/canvas";
 import { OUTPUT_HEIGHT, OUTPUT_WIDTH } from "./edit.js";
-import type { Caption, EditPlan, SubtitleStyle } from "./schema.js";
+import type { Caption, CaptionPosition, EditPlan, SubtitleStyle } from "./schema.js";
 import { timelineDuration } from "./schema.js";
 
 const run = promisify(execFile);
 
 const STRIP_HEIGHT = 420;
-const CAPTION_Y = 1260;
+/** 자막 띠(420px)의 위쪽 y. 제품명 카드(160)·CTA 카드(760)와 겹치지 않게 잡았다. */
+export const CAPTION_Y: Record<CaptionPosition, number> = { top: 300, middle: 600, bottom: 1260 };
 const MAX_TEXT_WIDTH = 900;
 const ACCENT = "#FFD400";
 
@@ -165,7 +166,7 @@ export async function buildOverlays(plan: EditPlan, opts: ComposeOptions): Promi
   for (const [i, cap] of plan.captions.entries()) {
     const png = join(opts.workDir, `caption-${String(i).padStart(3, "0")}.png`);
     await writeFile(png, renderCaptionPng(cap, plan.template.subtitleStyle, font));
-    overlays.push({ png, start: cap.start, end: cap.end, y: CAPTION_Y, height: STRIP_HEIGHT });
+    overlays.push({ png, start: cap.start, end: cap.end, y: CAPTION_Y[plan.template.captionPosition ?? "bottom"], height: STRIP_HEIGHT });
   }
 
   const cards: { text: string | undefined; start: number; end: number; y: number; name: string }[] = [
