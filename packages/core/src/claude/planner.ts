@@ -123,7 +123,7 @@ export function applyCorrections(t: Transcript, corrections: PlannerOutput["corr
   return { ...t, text: fix(t.text), words: t.words.map((w) => ({ ...w, text: fix(w.text) })) };
 }
 
-function withEmphasis(captions: Caption[], emphasis: string[]): Caption[] {
+export function withEmphasis(captions: Caption[], emphasis: string[]): Caption[] {
   if (emphasis.length === 0) return captions;
   const set = new Set(emphasis);
   return captions.map((c) => {
@@ -159,6 +159,9 @@ export function assemblePlan(input: PlannerInput, out: PlannerOutput): unknown {
     timeline,
     maxDuration: input.maxDuration,
     captions,
+    ...(out.corrections.length > 0 || out.emphasis.length > 0
+      ? { captionHints: { corrections: out.corrections, emphasis: out.emphasis } }
+      : {}),
     template: {
       ...defaultTemplate(input.type),
       subtitleStyle: out.subtitleStyle,

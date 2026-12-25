@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { beforeAll, describe, expect, it } from "vitest";
-import { runPipeline } from "../src/pipeline.js";
+import { buildOverlays } from "../src/compose.js";
+import { applyReview, planStage, readPlan, renderStage, runPipeline, stagePaths } from "../src/pipeline.js";
 import { EditPlan } from "../src/schema.js";
 import { makeFixtures } from "../scripts/make-fixtures.js";
 
@@ -78,4 +79,53 @@ describe.skipIf(process.platform !== "darwin")("runPipeline (mock providers)", (
       runPipeline({ type: "talking-head", description: "", clipPaths: [], outPath: join(dir, "x.mp4") }),
     ).rejects.toThrow(/at least one clip/);
   });
+
+  it("계획 단계에서 멈추고, 저장된 계획으로 나중에 렌더한다", async () => {
+    const out = join(dir, "staged", "final.mp4");
+    const steps: string[] = [];
+    const planned = await planStage({
+      type: "talking-head",
+      description: "",
+      clipPaths: [files[0]!],
+      outPath: out,
+      onStep: (s) => steps.push(s),
+    });
+    expect(steps).toEqual(["analyze", "plan"]);
+    expect(existsSync(out)).toBe(false);
+    const paths = stagePaths(out);
+    expect(existsSync(paths.plan)).toBe(true);
+    expect(JSON.parse(readFileSync(paths.review, "utf8"))).toEqual({ groups: [], choices: {} });
+
+    // 반복 테이크가 없는 계획에 검토 결과(빈 선택)를 반영해도 그대로다.
+    await applyReview(out, {});
+    expect((await readPlan(out)).timeline).toEqual(planned.plan.timeline);
+
+    await renderStage(await readPlan(out), out, { onStep: (s) => steps.push(s) });
+    expect(steps).toEqual(["analyze", "plan", "edit"]);
+    expect(existsSync(out)).toBe(true);
+  }, 120_000);
+
+  it("자막 위치가 오버레이 y 에 반영된다", async () => {
+    const out = join(dir, "pos", "final.mp4");
+    const { plan } = await planStage({
+      type: "talking-head",
+      description: "",
+      clipPaths: [files[0]!],
+      outPath: out,
+    });
+    const withCaption = EditPlan.parse({
+      ...plan,
+      captions: [{ start: 0, end: 1, text: "자막" }],
+    });
+    const y = async (captionPosition?: "top" | "middle" | "bottom") =>
+      (
+        await buildOverlays(
+          EditPlan.parse({ ...withCaption, template: { ...withCaption.template, captionPosition } }),
+          { workDir: join(dir, "pos", `ov-${captionPosition ?? "default"}`) },
+        )
+      )[0]!.y;
+    expect(await y()).toBe(1260);
+    expect(await y("top")).toBe(300);
+    expect(await y("middle")).toBe(600);
+  }, 120_000);
 });

@@ -4,8 +4,11 @@ import Link from 'next/link';
 
 import { JobStatusBadge, type RenderJob } from '@/entities/render-job';
 import { VIDEO_TYPE_INFO } from '@/entities/video-type';
+import { CaptionPositionControl } from '@/features/change-caption-position';
+import { ReviewRetakes } from '@/features/confirm-review';
 import { RetryButton } from '@/features/retry-render-job';
 import { JobProgress, useRenderJobPolling } from '@/features/track-render-job';
+import { CAPTION_POSITION_LABEL } from '@/shared/config';
 import { Card } from '@/shared/ui';
 
 interface Props {
@@ -14,7 +17,7 @@ interface Props {
 
 /** 작업 한 건의 진행 상황, 실패 사유, 완성 영상을 한 블록으로 보여 준다. */
 export function RenderJobPanel({ initialJob }: Props) {
-  const job = useRenderJobPolling(initialJob);
+  const { job, refresh } = useRenderJobPolling(initialJob);
 
   return (
     <div className="flex flex-col gap-5">
@@ -30,6 +33,7 @@ export function RenderJobPanel({ initialJob }: Props) {
           길이 최대 {job.durationSec}초
           {job.speedUp && ' · 시연 장면 배속'}
           {job.autoRotate && ' · 누운 영상 자동 회전'}
+          {` · 자막 ${CAPTION_POSITION_LABEL[job.captionPosition]}`}
         </span>
       </Card>
 
@@ -48,6 +52,8 @@ export function RenderJobPanel({ initialJob }: Props) {
           <JobProgress job={job} />
         </Card>
       )}
+
+      {job.status === 'review' && <ReviewRetakes job={job} onConfirmed={() => void refresh()} />}
 
       {job.status === 'failed' && (
         <Card className="border-red-200 bg-red-50 text-sm text-red-800">
@@ -68,11 +74,13 @@ export function RenderJobPanel({ initialJob }: Props) {
       {job.status === 'done' && (
         <div className="flex flex-col gap-3">
           <video
-            src={`/api/jobs/${job.id}/video`}
+            key={job.finishedAt}
+            src={`/api/jobs/${job.id}/video?v=${encodeURIComponent(job.finishedAt ?? '')}`}
             controls
             playsInline
             className="mx-auto aspect-[9/16] max-h-[70vh] rounded-xl bg-black"
           />
+          <CaptionPositionControl job={job} onChanged={() => void refresh()} />
           <a
             href={`/api/jobs/${job.id}/video?download=1`}
             className="self-center text-sm font-semibold underline underline-offset-4"
