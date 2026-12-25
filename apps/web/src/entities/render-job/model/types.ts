@@ -1,5 +1,5 @@
 import type { VideoType } from '@/entities/video-type/@x/render-job';
-import type { CaptionPosition } from '@/shared/config';
+import type { CaptionFont, CaptionPosition } from '@/shared/config';
 
 export const RENDER_STATUSES = ['queued', 'running', 'review', 'done', 'failed'] as const;
 export type RenderStatus = (typeof RENDER_STATUSES)[number];
@@ -21,6 +21,8 @@ export interface RenderJob {
   autoRotate: boolean;
   /** 자막 세로 위치 */
   captionPosition: CaptionPosition;
+  /** 자막·카드 서체 */
+  captionFont: CaptionFont;
   status: RenderStatus;
   step?: RenderStep;
   createdAt: string;

@@ -53,11 +53,16 @@ export type Caption = z.infer<typeof Caption>;
 export const CaptionPosition = z.enum(["top", "middle", "bottom"]);
 export type CaptionPosition = z.infer<typeof CaptionPosition>;
 
+export const CaptionFont = z.enum(["pretendard", "black-han-sans", "jua"]);
+export type CaptionFont = z.infer<typeof CaptionFont>;
+
 export const Template = z.object({
   id: z.string().min(1),
   subtitleStyle: SubtitleStyle,
   /** 자막 세로 위치. 생략하면 아래쪽. */
   captionPosition: CaptionPosition.optional(),
+  /** 자막·카드 서체. 생략하면 pretendard. */
+  captionFont: CaptionFont.optional(),
   productName: z.string().optional(),
   cta: z.string().optional(),
   logo: z.string().optional(),

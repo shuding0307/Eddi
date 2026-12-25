@@ -5,7 +5,7 @@ import { composeVideo } from "./compose.js";
 import { applyReview, planStage, readPlan, renderStage, runPipeline, stagePaths } from "./pipeline.js";
 import { loadDotEnv } from "./env.js";
 import { createProviders } from "./providers-select.js";
-import { CaptionPosition, EditPlan, MAX_DURATION_SEC, SubtitleStyle, VideoType } from "./schema.js";
+import { CaptionFont, CaptionPosition, EditPlan, MAX_DURATION_SEC, SubtitleStyle, VideoType } from "./schema.js";
 
 loadDotEnv();
 
@@ -13,7 +13,7 @@ const USAGE = `사용법:
   eddi run    --type <talking-head|reaction|product-demo> --desc "<영상 설명>" -o <out.mp4> <클립...>
   eddi plan   (run 과 같은 옵션) 분석과 컷 편집 계획까지만 하고 멈춘다. <out>.plan.json, <out>.review.json 을 쓴다
   eddi review --choices '{"g1":0}' -o <out.mp4>   반복 테이크 선택을 계획에 반영한다
-  eddi render -o <out.mp4> [--style ..] [--caption-position ..]   저장된 계획대로 영상을 만든다
+  eddi render -o <out.mp4> [--style ..] [--caption-position ..] [--font ..]   저장된 계획대로 영상을 만든다
 
 옵션:
   --type   영상 유형 (필수)
@@ -21,6 +21,7 @@ const USAGE = `사용법:
   --product 제품명 카드 (영상 처음 3초)
   --cta    CTA 문구 카드 (영상 마지막 3초)
   --style  자막 스타일 (${SubtitleStyle.options.join(" | ")})
+  --font   자막 서체 (${CaptionFont.options.join(" | ")}, 기본 pretendard)
   --caption-position  자막 세로 위치 (${CaptionPosition.options.join(" | ")}, 기본 bottom)
   --duration 영상 길이 상한(초, 5~${MAX_DURATION_SEC}, 기본 ${MAX_DURATION_SEC})
   --speed  제품 시연의 말 없는 장면 배속: auto | off (기본: 제품 시연만 auto)
@@ -55,6 +56,7 @@ async function main(argv: string[]): Promise<number> {
       cta: { type: "string" },
       style: { type: "string" },
       "caption-position": { type: "string" },
+      font: { type: "string" },
       choices: { type: "string" },
       duration: { type: "string" },
       speed: { type: "string" },
@@ -74,11 +76,14 @@ async function main(argv: string[]): Promise<number> {
   if (position && !position.success) {
     return fail(`--caption-position 은 ${CaptionPosition.options.join(" | ")} 중 하나여야 합니다.`);
   }
+  const font = values.font === undefined ? undefined : CaptionFont.safeParse(values.font);
+  if (font && !font.success) return fail(`--font 는 ${CaptionFont.options.join(" | ")} 중 하나여야 합니다.`);
   const template = {
     ...(values.product ? { productName: values.product } : {}),
     ...(values.cta ? { cta: values.cta } : {}),
     ...(style?.success ? { subtitleStyle: style.data } : {}),
     ...(position?.success ? { captionPosition: position.data } : {}),
+    ...(font?.success ? { captionFont: font.data } : {}),
   };
   const compose = (plan: EditPlan, base: string, out: string) =>
     composeVideo(plan, base, out, { workDir: outPath.replace(/\.[^.]+$/, "") + ".overlays" });

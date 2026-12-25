@@ -78,7 +78,7 @@ function render(job: RenderJob): Promise<unknown> {
   runCli(
     job.id,
     'render',
-    ['-o', outputFile(job.id), '--caption-position', job.captionPosition],
+    ['-o', outputFile(job.id), '--caption-position', job.captionPosition, '--font', job.captionFont],
     () => void enqueue(job.id, () => updateJob(job.id, { status: 'done', finishedAt: new Date().toISOString() })),
   );
   return started;
@@ -93,6 +93,7 @@ export function startRenderJob(job: RenderJob, clipPaths: string[]): void {
     '--duration', String(job.durationSec),
     '--speed', job.speedUp ? 'auto' : 'off',
     '--caption-position', job.captionPosition,
+    '--font', job.captionFont,
   ];
   if (!job.autoRotate) args.push('--no-auto-rotate');
   if (job.productName) args.push('--product', job.productName);

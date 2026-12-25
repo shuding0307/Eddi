@@ -130,3 +130,29 @@ describe.skipIf(process.platform !== "darwin")("composeVideo", () => {
     expect(await frameDiff(base, out, 4.5, 160, 580)).toBeLessThan(100);
   });
 });
+
+describe("자막 서체", () => {
+  it("번들 서체 파일이 모두 있고 서체마다 다른 글자 모양으로 그려진다", async () => {
+    const { FONTS } = await import("../src/fonts.js");
+    const { existsSync } = await import("node:fs");
+    const { fileURLToPath } = await import("node:url");
+    for (const spec of Object.values(FONTS)) {
+      for (const f of spec.files) {
+        expect(existsSync(fileURLToPath(new URL(`../assets/fonts/${f.file}`, import.meta.url)))).toBe(true);
+      }
+    }
+    const caption = { text: "안녕하세요 오늘은 보조배터리" };
+    const pngs = (["pretendard", "black-han-sans", "jua"] as const).map((f) =>
+      renderCaptionPng(caption, "clean", f).toString("base64"),
+    );
+    expect(new Set(pngs).size).toBe(3);
+  });
+
+  it("한글 글리프가 있다(없으면 서로 다른 글자도 같은 두부 모양으로 그려진다)", () => {
+    for (const font of ["pretendard", "black-han-sans", "jua"] as const) {
+      const a = renderCaptionPng({ text: "가" }, "clean", font).toString("base64");
+      const b = renderCaptionPng({ text: "힣" }, "clean", font).toString("base64");
+      expect(a).not.toBe(b);
+    }
+  });
+});
