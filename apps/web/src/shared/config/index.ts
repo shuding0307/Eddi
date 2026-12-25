@@ -1,7 +1,11 @@
 export {
+  CAPTION_POSITIONS,
+  CAPTION_POSITION_LABEL,
+  DEFAULT_CAPTION_POSITION,
   DEFAULT_DURATION_SEC,
   DURATION_OPTIONS,
   MAX_CLIPS,
   MAX_CLIP_MB,
   MAX_DESCRIPTION_LENGTH,
 } from './limits';
+export type { CaptionPosition } from './limits';

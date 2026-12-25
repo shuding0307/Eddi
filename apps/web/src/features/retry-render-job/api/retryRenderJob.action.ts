@@ -29,6 +29,7 @@ export async function retryRenderJobAction(jobId: string): Promise<void> {
     durationSec: source.durationSec,
     speedUp: source.speedUp,
     autoRotate: source.autoRotate,
+    captionPosition: source.captionPosition,
     retryOf: source.id,
   });
 

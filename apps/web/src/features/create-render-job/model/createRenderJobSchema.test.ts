@@ -59,4 +59,13 @@ describe('createRenderJobSchema', () => {
     const input = readCreateRenderJobForm(form({ type: 'talking-head', description: 'x', durationSec: '30', cta: '  ', clips: [video()] }));
     expect(input.cta).toBeUndefined();
   });
+
+  it('자막 위치는 기본이 아래이고 정해진 값만 받는다', () => {
+    const base = { type: 'reaction', description: '리뷰', durationSec: '30', clips: [video()] };
+    expect(readCreateRenderJobForm(form(base)).captionPosition).toBe('bottom');
+    const parse = (position: string) =>
+      createRenderJobSchema.safeParse(readCreateRenderJobForm(form({ ...base, captionPosition: position }))).success;
+    expect(parse('top')).toBe(true);
+    expect(parse('left')).toBe(false);
+  });
 });

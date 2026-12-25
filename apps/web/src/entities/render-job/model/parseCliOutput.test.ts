@@ -27,6 +27,10 @@ describe('parseCliLine', () => {
     });
   });
 
+  it('반복 테이크 검토 수', () => {
+    expect(parseCliLine('검토: 2')).toEqual({ reviewCount: 2 });
+  });
+
   it('상관없는 줄은 무시', () => {
     expect(parseCliLine('출력: /tmp/out.mp4')).toBeUndefined();
   });

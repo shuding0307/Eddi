@@ -13,7 +13,7 @@ export function JobProgress({ job }: Props) {
   return (
     <ol className="flex flex-col gap-2">
       {ORDER.map((step, i) => {
-        const isDone = job.status === 'done' || i < current;
+        const isDone = job.status === 'done' || i < current || (job.status === 'review' && i <= 1);
         const isActive = job.status === 'running' && i === current;
         return (
           <li key={step} className="flex items-center gap-3 text-sm">

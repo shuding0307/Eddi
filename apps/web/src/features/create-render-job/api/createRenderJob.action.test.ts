@@ -43,6 +43,7 @@ describe('createRenderJobAction', () => {
     form.set('durationSec', '15');
     form.set('speedUp', 'on');
     form.set('autoRotate', 'on');
+    form.set('captionPosition', 'top');
     form.set('cta', '구매 링크는 프로필에');
     form.append('clips', await file('talk-landscape.mp4'));
     form.append('clips', await file('demo-portrait.mp4'));
@@ -57,6 +58,7 @@ describe('createRenderJobAction', () => {
       durationSec: 15,
       speedUp: true,
       autoRotate: true,
+      captionPosition: 'top',
     });
     for (let i = 0; i < 120 && job?.status !== 'done' && job?.status !== 'failed'; i++) {
       await new Promise((r) => setTimeout(r, 1000));
@@ -80,8 +82,49 @@ describe('createRenderJobAction', () => {
       await new Promise((r) => setTimeout(r, 1000));
       again = await getRenderJob(newId);
     }
-    expect(again?.status).toBe('done');
+    expect(again).toMatchObject({ status: 'done', captionPosition: 'top' });
     expect((await getRenderJob(id))?.status).toBe('done');
+
+    // 자막 위치 바꾸기: 저장된 계획으로 렌더만 다시 해서 같은 작업이 다시 done 이 된다.
+    const { changeCaptionPositionAction } = await import(
+      '@/features/change-caption-position/api/changeCaptionPosition.action'
+    );
+    expect(await changeCaptionPositionAction(id, 'middle')).toEqual({ ok: true });
+    let moved = await getRenderJob(id);
+    expect(moved).toMatchObject({ captionPosition: 'middle', status: 'running' });
+    for (let i = 0; i < 120 && moved?.status !== 'done' && moved?.status !== 'failed'; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      moved = await getRenderJob(id);
+    }
+    expect(moved).toMatchObject({ status: 'done', captionPosition: 'middle' });
+
+    // 반복 테이크 검토: 검토 대기 상태에서 고른 테이크를 반영하면 렌더가 이어진다.
+    const { jobDir, updateJob } = await import('@/entities/render-job/server');
+    const { confirmReviewAction } = await import('@/features/confirm-review/api/confirmReview.action');
+    const { writeFile } = await import('node:fs/promises');
+    const group = {
+      id: 'g1',
+      picked: 1,
+      candidates: [
+        { clipId: 'clip1', start: 0, end: 1, text: '안녕하세요' },
+        { clipId: 'clip1', start: 1, end: 2, text: '안녕하세요' },
+      ],
+    };
+    await writeFile(join(jobDir(id), 'out.review.json'), JSON.stringify({ groups: [group], choices: { g1: 1 } }));
+    expect((await confirmReviewAction(id, { g1: 1 })).ok).toBe(false); // 아직 review 상태가 아님
+
+    await updateJob(id, { status: 'review', reviewCount: 1 });
+    expect((await confirmReviewAction(id, { g1: 7 })).ok).toBe(false); // 없는 후보
+    expect((await confirmReviewAction(id, {})).ok).toBe(false); // 고르지 않은 묶음
+    expect(await confirmReviewAction(id, { g1: 1 })).toEqual({ ok: true });
+
+    let reviewed = await getRenderJob(id);
+    for (let i = 0; i < 120 && reviewed?.status !== 'done' && reviewed?.status !== 'failed'; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      reviewed = await getRenderJob(id);
+    }
+    expect(reviewed?.error).toBeUndefined();
+    expect(reviewed?.status).toBe('done');
   });
 
   it('끝나지 않은 작업은 다시 편집하지 않고 그 작업 화면으로 돌려보낸다', async () => {
@@ -94,6 +137,7 @@ describe('createRenderJobAction', () => {
       durationSec: 30,
       speedUp: false,
       autoRotate: true,
+      captionPosition: 'bottom',
     });
     const to = await retryRenderJobAction(running.id).catch((e: Error) => e.message);
     expect(to).toBe(`REDIRECT:/jobs/${running.id}`);

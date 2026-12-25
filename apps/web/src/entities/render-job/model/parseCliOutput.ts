@@ -2,7 +2,7 @@ import type { RenderJob, RenderStep } from './types';
 
 const STEPS: RenderStep[] = ['analyze', 'plan', 'edit', 'compose'];
 
-export type CliPatch = Partial<Pick<RenderJob, 'step' | 'planSource' | 'aiLabel' | 'tokens'>> & {
+export type CliPatch = Partial<Pick<RenderJob, 'step' | 'planSource' | 'aiLabel' | 'tokens' | 'reviewCount'>> & {
   /** `notes` 에 덧붙일 안내 한 줄 */
   note?: string;
 };
@@ -14,6 +14,9 @@ export function parseCliLine(line: string): CliPatch | undefined {
 
   const note = /^참고: (.+)$/.exec(line.trim());
   if (note) return { note: note[1] };
+
+  const review = /^검토: (\d+)$/.exec(line.trim());
+  if (review) return { reviewCount: Number(review[1]) };
 
   const plan = /^계획: .+ \((planner|fallback)\)$/.exec(line.trim());
   if (plan) return { planSource: plan[1] as 'planner' | 'fallback' };

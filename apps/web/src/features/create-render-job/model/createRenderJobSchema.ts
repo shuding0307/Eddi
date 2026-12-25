@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 import { VIDEO_TYPES } from '@/entities/video-type';
 import {
+  CAPTION_POSITIONS,
+  DEFAULT_CAPTION_POSITION,
   DEFAULT_DURATION_SEC,
   DURATION_OPTIONS,
   MAX_CLIPS,
@@ -21,6 +23,7 @@ export const createRenderJobSchema = z.object({
     .refine((n) => (DURATION_OPTIONS as readonly number[]).includes(n), '영상 길이를 선택해 주세요.'),
   speedUp: z.boolean(),
   autoRotate: z.boolean(),
+  captionPosition: z.enum(CAPTION_POSITIONS),
   productName: z.string().trim().max(60).optional(),
   cta: z.string().trim().max(60).optional(),
   clips: z
@@ -49,6 +52,7 @@ export function readCreateRenderJobForm(form: FormData) {
     // 체크박스는 체크했을 때만 값이 온다. 배속은 제품 시연에서만 의미가 있다.
     speedUp: form.get('type') === 'product-demo' && form.get('speedUp') === 'on',
     autoRotate: form.get('autoRotate') === 'on',
+    captionPosition: form.get('captionPosition') ?? DEFAULT_CAPTION_POSITION,
     productName: text('productName'),
     cta: text('cta'),
     clips: form.getAll('clips').filter((f): f is File => f instanceof File && f.size > 0),

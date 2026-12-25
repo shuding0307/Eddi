@@ -2,8 +2,8 @@ import { cp, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promise
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-import type { RenderJob } from '../model/types';
-import { dataDir, jobDir, jobFile } from './paths';
+import type { RenderJob, ReviewState } from '../model/types';
+import { dataDir, jobDir, jobFile, reviewFile } from './paths';
 
 const clipsDir = (id: string) => join(jobDir(id), 'clips');
 
@@ -23,6 +23,7 @@ export async function createJob(
     | 'durationSec'
     | 'speedUp'
     | 'autoRotate'
+    | 'captionPosition'
     | 'retryOf'
   >,
 ): Promise<RenderJob> {
@@ -82,4 +83,23 @@ export async function copyClips(fromId: string, toId: string): Promise<string[]>
   await mkdir(jobDir(toId), { recursive: true });
   await cp(clipsDir(fromId), clipsDir(toId), { recursive: true });
   return listClipPaths(toId);
+}
+
+/** 업로드된 클립 파일 이름. 1부터 센 순번으로 찾는다 (계획 안의 `clip1` 이 `01.mp4`). */
+export async function clipNameAt(id: string, n: number): Promise<string | undefined> {
+  try {
+    return (await readdir(clipsDir(id))).sort()[n - 1];
+  } catch {
+    return undefined;
+  }
+}
+
+/** 편집 계획 단계가 남긴 반복 테이크 검토 파일. 없으면 undefined. */
+export async function readReview(id: string): Promise<ReviewState | undefined> {
+  if (!isJobId(id)) return undefined;
+  try {
+    return JSON.parse(await readFile(reviewFile(id), 'utf8')) as ReviewState;
+  } catch {
+    return undefined;
+  }
 }

@@ -1,6 +1,7 @@
 import type { VideoType } from '@/entities/video-type/@x/render-job';
+import type { CaptionPosition } from '@/shared/config';
 
-export const RENDER_STATUSES = ['queued', 'running', 'done', 'failed'] as const;
+export const RENDER_STATUSES = ['queued', 'running', 'review', 'done', 'failed'] as const;
 export type RenderStatus = (typeof RENDER_STATUSES)[number];
 
 export type RenderStep = 'analyze' | 'plan' | 'edit' | 'compose';
@@ -18,6 +19,8 @@ export interface RenderJob {
   speedUp: boolean;
   /** 옆으로 누운 가로 영상을 AI 로 확인해 세울지 */
   autoRotate: boolean;
+  /** 자막 세로 위치 */
+  captionPosition: CaptionPosition;
   status: RenderStatus;
   step?: RenderStep;
   createdAt: string;
@@ -26,6 +29,8 @@ export interface RenderJob {
   planSource?: 'planner' | 'fallback';
   aiLabel?: string;
   tokens?: { input: number; output: number };
+  /** 같은 말을 반복한 곳의 수. 0보다 크면 편집 계획 뒤에 사람이 테이크를 고르는 검토 단계를 거친다 */
+  reviewCount?: number;
   /** 편집 중 알려 줄 일 (예: 화면을 돌려 세운 클립) */
   notes?: string[];
   /** 다시 편집으로 만든 작업이면 원본 작업 id */
@@ -39,3 +44,24 @@ export const STEP_LABEL: Record<RenderStep, string> = {
   edit: '컷 편집',
   compose: '자막·카드 합성',
 };
+
+/** 같은 말을 다시 한 구간 하나. 원본 클립 기준 초 단위. */
+export interface RetakeCandidate {
+  clipId: string;
+  start: number;
+  end: number;
+  text: string;
+}
+
+/** 비슷한 말이 반복된 묶음. 사람이 어느 테이크를 살릴지 고른다. */
+export interface RetakeGroup {
+  id: string;
+  candidates: RetakeCandidate[];
+  /** 기본으로 고른 후보 번호 */
+  picked: number;
+}
+
+export interface ReviewState {
+  groups: RetakeGroup[];
+  choices: Record<string, number>;
+}
