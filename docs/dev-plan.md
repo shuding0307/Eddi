@@ -75,7 +75,7 @@ M2~M4는 키·계정(Anthropic/STT, Supabase, 배포처)이 있어야 끝낼 수
 ## 열린 항목
 
 - 얼굴 중심 크롭: M1은 중앙 크롭, MediaPipe 연동은 M5
-- 자막 폰트: 지금은 시스템 폰트(Apple SD Gothic Neo). 서버 컨테이너용으로 OFL 한글 폰트(Pretendard 등)를 번들해야 함 (M4)
+- 자막 폰트: 번들 OFL 서체로 해결(M3d). 남은 것은 컨테이너 이미지에서 `packages/core/assets/fonts` 가 함께 배포되는지 확인(M4)
 - BGM 믹싱: M5
 - AI 제공자: LLM·이미지 이해는 Gemini(`gemini-3.8-flash`, `EDDI_MODEL` 로 변경)가 기본이고 Claude 는 대체 구현으로 유지. 우선순위: `GEMINI_API_KEY` > `ANTHROPIC_API_KEY` > mock. STT 는 로컬 whisper.cpp
 
@@ -120,3 +120,10 @@ Supabase 없이 먼저 만든다. 작업 저장소와 실행기를 서비스 층
 4. [x] 자막 위치: `template.captionPosition` (top/middle/bottom, 기본 bottom). 만들 때 고르고, 끝난 뒤에도 바꿀 수 있다(저장된 계획으로 렌더만 다시, 분석·AI 호출 없음)
 5. [ ] 한계: 반복 감지는 대본 글자 유사도라 말을 바꿔 다시 한 경우(뜻은 같고 표현이 다름)는 못 잡는다. 실제 토킹헤드 NG 영상으로는 아직 검증 못 함(단위 테스트의 합성 대본만). 검토 화면의 미리보기는 원본 클립 그대로라 자동 회전이 적용된 클립은 누워 보인다. 제품 시연·반응형은 반복 테이크 검토 대상이 아니다
 6. [ ] BGM: 미룸. 결정할 것은 음원 확보 방식(직접 큐레이션 / 사용자 업로드 / 라이브러리)과 라이선스 메타데이터 저장
+
+## M3d. 자막 서체 (`feat/caption-fonts`)
+
+1. [x] 한글 OFL 서체를 `packages/core/assets/fonts/` 에 번들(Pretendard SemiBold·ExtraBold, 블랙한산스, 주아. 라이선스 파일 동봉). 맥 시스템 폰트(Apple SD Gothic Neo)에 기대던 것을 없애 리눅스 컨테이너에서도 같은 결과가 나온다. `@napi-rs/canvas` `GlobalFonts` 에 `Eddi …` 이름으로 등록
+2. [x] `template.captionFont` (`pretendard` 기본 | `black-han-sans` | `jua`). 자막과 제품명·CTA 카드에 적용. CLI `--font`
+3. [x] 웹: 만들 때 서체 선택, 끝난 뒤 서체·위치 변경(저장된 계획으로 렌더만 다시)
+4. [ ] 서체를 늘릴 때는 라이선스가 상업 이용·재배포 가능한지(SIL OFL 등) 먼저 확인하고 라이선스 파일을 같이 넣는다. 서체 미리보기 화면은 아직 없음(이름만 보임)

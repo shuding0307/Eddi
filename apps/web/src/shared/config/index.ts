@@ -1,6 +1,9 @@
 export {
+  CAPTION_FONTS,
+  CAPTION_FONT_LABEL,
   CAPTION_POSITIONS,
   CAPTION_POSITION_LABEL,
+  DEFAULT_CAPTION_FONT,
   DEFAULT_CAPTION_POSITION,
   DEFAULT_DURATION_SEC,
   DURATION_OPTIONS,
@@ -8,4 +11,4 @@ export {
   MAX_CLIP_MB,
   MAX_DESCRIPTION_LENGTH,
 } from './limits';
-export type { CaptionPosition } from './limits';
+export type { CaptionFont, CaptionPosition } from './limits';

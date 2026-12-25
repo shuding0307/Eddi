@@ -10,7 +10,7 @@
 ## 스택 (plan.md 7절 기준, 제안 단계)
 
 - 웹앱: Next.js + Supabase (인증, DB, Storage)
-- 영상 처리: FFmpeg, STT(Whisper 또는 클라우드), 얼굴 검출(MediaPipe 등). 자막·카드는 `@napi-rs/canvas` PNG + FFmpeg overlay (Remotion은 라이선스 때문에 보류, 이 맥의 FFmpeg는 libass 없음)
+- 영상 처리: FFmpeg, STT(Whisper 또는 클라우드), 얼굴 검출(MediaPipe 등). 자막·카드는 `@napi-rs/canvas` PNG + FFmpeg overlay (서체는 `packages/core/assets/fonts` 의 OFL 번들, 새 서체는 라이선스 확인 후 추가) (Remotion은 라이선스 때문에 보류, 이 맥의 FFmpeg는 libass 없음)
 - 렌더 워커: 서버리스 함수가 아닌 별도 컨테이너 워커 + 작업 큐. 상태는 `render_jobs` 테이블
 - 프론트엔드는 `apps/web` (Next.js 16 + Tailwind 4, FSD 구조). 레이어·import 규칙은 `docs/frontend-conventions.md`, `npm run lint -w @eddi/web` 로 검사. Supabase 는 아직 없고 로컬 파일 저장소 + core CLI 자식 프로세스로 동작
 - 코어 파이프라인은 `packages/core` (`npm test`, `npm run eddi -w @eddi/core -- run ...`). 진행 상황은 `docs/dev-plan.md` 체크리스트.

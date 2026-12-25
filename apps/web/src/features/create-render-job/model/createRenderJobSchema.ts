@@ -2,7 +2,9 @@ import { z } from 'zod';
 
 import { VIDEO_TYPES } from '@/entities/video-type';
 import {
+  CAPTION_FONTS,
   CAPTION_POSITIONS,
+  DEFAULT_CAPTION_FONT,
   DEFAULT_CAPTION_POSITION,
   DEFAULT_DURATION_SEC,
   DURATION_OPTIONS,
@@ -24,6 +26,7 @@ export const createRenderJobSchema = z.object({
   speedUp: z.boolean(),
   autoRotate: z.boolean(),
   captionPosition: z.enum(CAPTION_POSITIONS),
+  captionFont: z.enum(CAPTION_FONTS),
   productName: z.string().trim().max(60).optional(),
   cta: z.string().trim().max(60).optional(),
   clips: z
@@ -53,6 +56,7 @@ export function readCreateRenderJobForm(form: FormData) {
     speedUp: form.get('type') === 'product-demo' && form.get('speedUp') === 'on',
     autoRotate: form.get('autoRotate') === 'on',
     captionPosition: form.get('captionPosition') ?? DEFAULT_CAPTION_POSITION,
+    captionFont: form.get('captionFont') ?? DEFAULT_CAPTION_FONT,
     productName: text('productName'),
     cta: text('cta'),
     clips: form.getAll('clips').filter((f): f is File => f instanceof File && f.size > 0),

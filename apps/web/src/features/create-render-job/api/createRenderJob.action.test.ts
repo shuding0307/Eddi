@@ -44,6 +44,7 @@ describe('createRenderJobAction', () => {
     form.set('speedUp', 'on');
     form.set('autoRotate', 'on');
     form.set('captionPosition', 'top');
+    form.set('captionFont', 'jua');
     form.set('cta', '구매 링크는 프로필에');
     form.append('clips', await file('talk-landscape.mp4'));
     form.append('clips', await file('demo-portrait.mp4'));
@@ -59,6 +60,7 @@ describe('createRenderJobAction', () => {
       speedUp: true,
       autoRotate: true,
       captionPosition: 'top',
+      captionFont: 'jua',
     });
     for (let i = 0; i < 120 && job?.status !== 'done' && job?.status !== 'failed'; i++) {
       await new Promise((r) => setTimeout(r, 1000));
@@ -82,16 +84,14 @@ describe('createRenderJobAction', () => {
       await new Promise((r) => setTimeout(r, 1000));
       again = await getRenderJob(newId);
     }
-    expect(again).toMatchObject({ status: 'done', captionPosition: 'top' });
+    expect(again).toMatchObject({ status: 'done', captionPosition: 'top', captionFont: 'jua' });
     expect((await getRenderJob(id))?.status).toBe('done');
 
     // 자막 위치 바꾸기: 저장된 계획으로 렌더만 다시 해서 같은 작업이 다시 done 이 된다.
-    const { changeCaptionPositionAction } = await import(
-      '@/features/change-caption-position/api/changeCaptionPosition.action'
-    );
-    expect(await changeCaptionPositionAction(id, 'middle')).toEqual({ ok: true });
+    const { editCaptionAction } = await import('@/features/edit-caption/api/editCaption.action');
+    expect(await editCaptionAction(id, { position: 'middle', font: 'black-han-sans' })).toEqual({ ok: true });
     let moved = await getRenderJob(id);
-    expect(moved).toMatchObject({ captionPosition: 'middle', status: 'running' });
+    expect(moved).toMatchObject({ captionPosition: 'middle', captionFont: 'black-han-sans', status: 'running' });
     for (let i = 0; i < 120 && moved?.status !== 'done' && moved?.status !== 'failed'; i++) {
       await new Promise((r) => setTimeout(r, 1000));
       moved = await getRenderJob(id);
@@ -138,6 +138,7 @@ describe('createRenderJobAction', () => {
       speedUp: false,
       autoRotate: true,
       captionPosition: 'bottom',
+      captionFont: 'pretendard',
     });
     const to = await retryRenderJobAction(running.id).catch((e: Error) => e.message);
     expect(to).toBe(`REDIRECT:/jobs/${running.id}`);

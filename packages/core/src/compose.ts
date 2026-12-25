@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { type SKRSContext2D, createCanvas } from "@napi-rs/canvas";
 import { OUTPUT_HEIGHT, OUTPUT_WIDTH } from "./edit.js";
-import type { Caption, CaptionPosition, EditPlan, SubtitleStyle } from "./schema.js";
+import { fontCss } from "./fonts.js";
+import type { Caption, CaptionFont, CaptionPosition, EditPlan, SubtitleStyle } from "./schema.js";
 import { timelineDuration } from "./schema.js";
 
 const run = promisify(execFile);
@@ -15,12 +16,10 @@ export const CAPTION_Y: Record<CaptionPosition, number> = { top: 300, middle: 60
 const MAX_TEXT_WIDTH = 900;
 const ACCENT = "#FFD400";
 
-export const DEFAULT_FONT_FAMILY = "Apple SD Gothic Neo";
+export const DEFAULT_CAPTION_FONT: CaptionFont = "pretendard";
 
 export type ComposeOptions = {
   workDir: string;
-  /** 시스템에 설치된 한글 폰트 패밀리. 서버에서는 번들 폰트를 등록해 넘긴다. */
-  fontFamily?: string;
 };
 
 export type Overlay = {
@@ -32,16 +31,17 @@ export type Overlay = {
 };
 
 type StyleSpec = {
-  font: (family: string) => string;
+  weight: number;
+  size: number;
   stroke: number;
   box: boolean;
   highlight: boolean;
 };
 
 const STYLES: Record<SubtitleStyle, StyleSpec> = {
-  clean: { font: (f) => `600 68px "${f}"`, stroke: 10, box: false, highlight: false },
-  "bold-highlight": { font: (f) => `800 84px "${f}"`, stroke: 14, box: false, highlight: true },
-  box: { font: (f) => `600 64px "${f}"`, stroke: 0, box: true, highlight: false },
+  clean: { weight: 600, size: 68, stroke: 10, box: false, highlight: false },
+  "bold-highlight": { weight: 800, size: 84, stroke: 14, box: false, highlight: true },
+  box: { weight: 600, size: 64, stroke: 0, box: true, highlight: false },
 };
 
 /** 공백 단위로 줄바꿈하고, 한 단어가 너무 길면 글자 단위로 나눈다. */
@@ -132,12 +132,12 @@ function drawBlock(
 export function renderCaptionPng(
   caption: Pick<Caption, "text" | "emphasis">,
   style: SubtitleStyle,
-  fontFamily = DEFAULT_FONT_FAMILY,
+  font: CaptionFont = DEFAULT_CAPTION_FONT,
 ): Buffer {
   const spec = STYLES[style];
   const canvas = createCanvas(OUTPUT_WIDTH, STRIP_HEIGHT);
   const ctx = canvas.getContext("2d");
-  ctx.font = spec.font(fontFamily);
+  ctx.font = fontCss(font, spec.weight, spec.size);
   const lines = wrapWords(
     caption.text.split(/\s+/).filter(Boolean),
     (s) => ctx.measureText(s).width,
@@ -148,12 +148,12 @@ export function renderCaptionPng(
 }
 
 /** 제품명(처음 3초)·CTA(마지막 3초) 카드를 그린다. */
-export function renderCardPng(text: string, fontFamily = DEFAULT_FONT_FAMILY): Buffer {
+export function renderCardPng(text: string, font: CaptionFont = DEFAULT_CAPTION_FONT): Buffer {
   const canvas = createCanvas(OUTPUT_WIDTH, STRIP_HEIGHT);
   const ctx = canvas.getContext("2d");
-  ctx.font = `800 72px "${fontFamily}"`;
+  ctx.font = fontCss(font, 800, 72);
   const lines = wrapWords(text.split(/\s+/).filter(Boolean), (s) => ctx.measureText(s).width, MAX_TEXT_WIDTH);
-  drawBlock(ctx, lines, { font: () => "", stroke: 0, box: true, highlight: false }, new Set(), STRIP_HEIGHT / 2);
+  drawBlock(ctx, lines, { weight: 800, size: 72, stroke: 0, box: true, highlight: false }, new Set(), STRIP_HEIGHT / 2);
   return canvas.toBuffer("image/png");
 }
 
@@ -161,7 +161,7 @@ export async function buildOverlays(plan: EditPlan, opts: ComposeOptions): Promi
   await mkdir(opts.workDir, { recursive: true });
   const total = timelineDuration(plan.timeline);
   const overlays: Overlay[] = [];
-  const font = opts.fontFamily ?? DEFAULT_FONT_FAMILY;
+  const font = plan.template.captionFont ?? DEFAULT_CAPTION_FONT;
 
   for (const [i, cap] of plan.captions.entries()) {
     const png = join(opts.workDir, `caption-${String(i).padStart(3, "0")}.png`);

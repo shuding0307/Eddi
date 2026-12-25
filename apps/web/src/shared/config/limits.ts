@@ -12,3 +12,12 @@ export const CAPTION_POSITION_LABEL: Record<CaptionPosition, string> = {
   bottom: '아래',
 };
 export const DEFAULT_CAPTION_POSITION: CaptionPosition = 'bottom';
+
+export const CAPTION_FONTS = ['pretendard', 'black-han-sans', 'jua'] as const;
+export type CaptionFont = (typeof CAPTION_FONTS)[number];
+export const CAPTION_FONT_LABEL: Record<CaptionFont, string> = {
+  pretendard: 'Pretendard',
+  'black-han-sans': '블랙한산스',
+  jua: '주아',
+};
+export const DEFAULT_CAPTION_FONT: CaptionFont = 'pretendard';

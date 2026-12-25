@@ -6,8 +6,11 @@ import type { FormEvent } from 'react';
 import { VIDEO_TYPES, VIDEO_TYPE_INFO, VideoTypeCard } from '@/entities/video-type';
 import type { VideoType } from '@/entities/video-type';
 import {
+  CAPTION_FONTS,
+  CAPTION_FONT_LABEL,
   CAPTION_POSITIONS,
   CAPTION_POSITION_LABEL,
+  DEFAULT_CAPTION_FONT,
   DEFAULT_CAPTION_POSITION,
   DEFAULT_DURATION_SEC,
   DURATION_OPTIONS,
@@ -100,7 +103,26 @@ export function CreateRenderJobForm() {
         </div>
       </Field>
 
-      <Field label="5. 자막 위치" hint="영상이 끝난 뒤에도 바꿀 수 있어요.">
+      <Field label="5. 자막 서체" hint="영상이 끝난 뒤에도 바꿀 수 있어요.">
+        <div className="flex flex-wrap gap-2">
+          {CAPTION_FONTS.map((font) => (
+            <label key={font} className="cursor-pointer">
+              <input
+                type="radio"
+                name="captionFont"
+                value={font}
+                defaultChecked={font === DEFAULT_CAPTION_FONT}
+                className="peer sr-only"
+              />
+              <span className="inline-flex h-10 min-w-16 items-center justify-center rounded-lg border border-ink/20 bg-white px-4 text-sm font-semibold peer-checked:border-ink peer-checked:bg-ink peer-checked:text-paper">
+                {CAPTION_FONT_LABEL[font]}
+              </span>
+            </label>
+          ))}
+        </div>
+      </Field>
+
+      <Field label="6. 자막 위치" hint="영상이 끝난 뒤에도 바꿀 수 있어요.">
         <div className="flex flex-wrap gap-2">
           {CAPTION_POSITIONS.map((position) => (
             <label key={position} className="cursor-pointer">

@@ -68,4 +68,13 @@ describe('createRenderJobSchema', () => {
     expect(parse('top')).toBe(true);
     expect(parse('left')).toBe(false);
   });
+
+  it('자막 서체는 기본이 Pretendard 이고 번들 서체만 받는다', () => {
+    const base = { type: 'reaction', description: '리뷰', durationSec: '30', clips: [video()] };
+    expect(readCreateRenderJobForm(form(base)).captionFont).toBe('pretendard');
+    const parse = (name: string) =>
+      createRenderJobSchema.safeParse(readCreateRenderJobForm(form({ ...base, captionFont: name }))).success;
+    expect(parse('jua')).toBe(true);
+    expect(parse('Comic Sans')).toBe(false);
+  });
 });

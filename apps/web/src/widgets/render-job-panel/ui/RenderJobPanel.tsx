@@ -4,11 +4,11 @@ import Link from 'next/link';
 
 import { JobStatusBadge, type RenderJob } from '@/entities/render-job';
 import { VIDEO_TYPE_INFO } from '@/entities/video-type';
-import { CaptionPositionControl } from '@/features/change-caption-position';
 import { ReviewRetakes } from '@/features/confirm-review';
+import { CaptionControl } from '@/features/edit-caption';
 import { RetryButton } from '@/features/retry-render-job';
 import { JobProgress, useRenderJobPolling } from '@/features/track-render-job';
-import { CAPTION_POSITION_LABEL } from '@/shared/config';
+import { CAPTION_FONT_LABEL, CAPTION_POSITION_LABEL } from '@/shared/config';
 import { Card } from '@/shared/ui';
 
 interface Props {
@@ -33,7 +33,7 @@ export function RenderJobPanel({ initialJob }: Props) {
           길이 최대 {job.durationSec}초
           {job.speedUp && ' · 시연 장면 배속'}
           {job.autoRotate && ' · 누운 영상 자동 회전'}
-          {` · 자막 ${CAPTION_POSITION_LABEL[job.captionPosition]}`}
+          {` · 자막 ${CAPTION_FONT_LABEL[job.captionFont]} / ${CAPTION_POSITION_LABEL[job.captionPosition]}`}
         </span>
       </Card>
 
@@ -80,7 +80,7 @@ export function RenderJobPanel({ initialJob }: Props) {
             playsInline
             className="mx-auto aspect-[9/16] max-h-[70vh] rounded-xl bg-black"
           />
-          <CaptionPositionControl job={job} onChanged={() => void refresh()} />
+          <CaptionControl job={job} onChanged={() => void refresh()} />
           <a
             href={`/api/jobs/${job.id}/video?download=1`}
             className="self-center text-sm font-semibold underline underline-offset-4"
