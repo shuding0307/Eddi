@@ -63,6 +63,8 @@ export const Template = z.object({
   captionPosition: CaptionPosition.optional(),
   /** 자막·카드 서체. 생략하면 pretendard. */
   captionFont: CaptionFont.optional(),
+  /** 영상 첫 장면 위에 크게 띄우는 후킹 문구. 생략하면 없음. */
+  hookText: z.string().optional(),
   productName: z.string().optional(),
   cta: z.string().optional(),
   logo: z.string().optional(),

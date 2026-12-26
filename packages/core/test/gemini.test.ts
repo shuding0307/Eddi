@@ -56,6 +56,7 @@ const out = JSON.stringify({
   subtitleStyle: "clean",
   productName: "스마트 보조배터리",
   cta: "",
+  hookText: "",
   reasoning: "t",
 });
 

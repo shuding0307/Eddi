@@ -57,6 +57,8 @@ export type PlannerInput = {
   maxDuration: number;
   /** 말 없는 시연 장면을 배속해도 되는지. 제품 시연에서만 켠다. */
   allowSpeedUp?: boolean;
+  /** 사용자가 다시 편집하면서 적은 추가 요청. 유형 규칙·길이 상한을 바꾸지는 못한다. */
+  instructions?: string;
   /** 이전 시도의 검증 오류. 재시도할 때 모델이 같은 실수를 반복하지 않도록 전달한다. */
   feedback?: string[];
 };
