@@ -12,6 +12,8 @@ export interface RenderJob {
   description: string;
   productName?: string;
   cta?: string;
+  /** 사용자가 정한 후킹 문구. 없으면 AI 가 만든다 */
+  hookText?: string;
   clipNames: string[];
   /** 사용자가 정한 영상 길이 상한(초) */
   durationSec: number;

@@ -151,4 +151,17 @@ describe.skipIf(process.platform !== "darwin")("runPipeline (mock providers)", (
     expect(asked[0]).toBe("후킹 문구는 '충전 끝판왕'으로");
     expect(infos.some((m) => m.includes("추가 요청"))).toBe(true);
   }, 120_000);
+
+  it("사용자가 정한 후킹 문구는 AI 가 만든 문구보다 우선한다", async () => {
+    const out = join(dir, "hook", "final.mp4");
+    const { plan } = await planStage({
+      type: "talking-head",
+      description: "",
+      clipPaths: [files[0]!],
+      outPath: out,
+      template: { hookText: "이거 모르면 손해" },
+    });
+    expect(plan.template.hookText).toBe("이거 모르면 손해");
+    expect((await readPlan(out)).template.hookText).toBe("이거 모르면 손해");
+  }, 120_000);
 });

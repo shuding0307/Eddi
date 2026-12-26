@@ -2,6 +2,7 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { composeVideo } from "./compose.js";
+import { MAX_HOOK_CHARS } from "./claude/planner.js";
 import { applyReview, planStage, readPlan, renderStage, runPipeline, stagePaths } from "./pipeline.js";
 import { loadDotEnv } from "./env.js";
 import { createProviders } from "./providers-select.js";
@@ -20,6 +21,7 @@ const USAGE = `사용법:
   --desc   영상 설명 (제품명·내용. STT 힌트와 편집 계획에 쓰임)
   --product 제품명 카드 (영상 처음 3초)
   --cta    CTA 문구 카드 (영상 마지막 3초)
+  --hook   첫 장면 위에 띄울 후킹 문구 (없으면 AI 가 만든다)
   --style  자막 스타일 (${SubtitleStyle.options.join(" | ")})
   --font   자막 서체 (${CaptionFont.options.join(" | ")}, 기본 pretendard)
   --prompt 다시 편집할 때 AI 에게 하는 추가 요청 (예: "후킹 문구는 ... 로")
@@ -55,6 +57,7 @@ async function main(argv: string[]): Promise<number> {
       desc: { type: "string", default: "" },
       product: { type: "string" },
       cta: { type: "string" },
+      hook: { type: "string" },
       style: { type: "string" },
       "caption-position": { type: "string" },
       font: { type: "string" },
@@ -83,6 +86,7 @@ async function main(argv: string[]): Promise<number> {
   const template = {
     ...(values.product ? { productName: values.product } : {}),
     ...(values.cta ? { cta: values.cta } : {}),
+    ...(values.hook?.trim() ? { hookText: values.hook.trim().slice(0, MAX_HOOK_CHARS) } : {}),
     ...(style?.success ? { subtitleStyle: style.data } : {}),
     ...(position?.success ? { captionPosition: position.data } : {}),
     ...(font?.success ? { captionFont: font.data } : {}),

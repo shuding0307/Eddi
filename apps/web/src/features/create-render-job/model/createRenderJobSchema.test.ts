@@ -77,4 +77,13 @@ describe('createRenderJobSchema', () => {
     expect(parse('jua')).toBe(true);
     expect(parse('Comic Sans')).toBe(false);
   });
+
+  it('후킹 문구는 선택이고 길이 제한이 있다', () => {
+    const base = { type: 'reaction', description: '리뷰', durationSec: '30', clips: [video()] };
+    const parse = (hook: string) => createRenderJobSchema.safeParse(readCreateRenderJobForm(form({ ...base, hookText: hook })));
+    expect(readCreateRenderJobForm(form(base)).hookText).toBeUndefined();
+    expect(readCreateRenderJobForm(form({ ...base, hookText: '   ' })).hookText).toBeUndefined();
+    expect(parse('이거 모르면 손해').success).toBe(true);
+    expect(parse('가'.repeat(31)).success).toBe(false);
+  });
 });
