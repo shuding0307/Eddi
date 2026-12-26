@@ -121,8 +121,7 @@ describe.skipIf(process.platform !== "darwin")("composeVideo", () => {
     const during = await frameDiff(base, out, 2, 1260, 1680);
     const after = await frameDiff(base, out, 4, 1260, 1680);
     expect(during).toBeGreaterThan(3000);
-    // 재인코딩 잡음(오버레이를 여러 장 겹칠수록 조금 늘어난다)만 남고 자막 글자는 없어야 한다.
-    expect(after).toBeLessThan(500);
+    expect(after).toBeLessThan(100);
   });
 
   it("shows the product card at the start and the CTA at the end", async () => {
@@ -155,46 +154,6 @@ describe("자막 서체", () => {
       const b = renderCaptionPng({ text: "힣" }, "clean", font).toString("base64");
       expect(a).not.toBe(b);
     }
-  });
-});
-
-describe("강조 확대 효과", () => {
-  const caption = { text: "안녕하세요 오늘은 보조배터리", emphasis: ["보조배터리"] };
-
-  it("강조 단어는 배율이 커질수록 크게 그려지고, 강조가 없으면 배율이 영향이 없다", async () => {
-    const { EMPHASIS_SCALE } = await import("../src/compose.js");
-    const small = renderCaptionPng(caption, "bold-highlight", "pretendard", 1);
-    const big = renderCaptionPng(caption, "bold-highlight", "pretendard", 1.4);
-    expect(small.equals(big)).toBe(false);
-    expect(renderCaptionPng(caption, "bold-highlight").equals(renderCaptionPng(caption, "bold-highlight", "pretendard", EMPHASIS_SCALE))).toBe(true);
-
-    const plain = { text: "안녕하세요 오늘은" };
-    expect(renderCaptionPng(plain, "clean", "pretendard", 1).equals(renderCaptionPng(plain, "clean", "pretendard", 1.4))).toBe(true);
-  });
-
-  it("강조가 있는 자막은 처음에 튀어나오는 프레임이 먼저 깔리고, 없으면 한 장이다", async () => {
-    const { buildOverlays, POP_SCALES } = await import("../src/compose.js");
-    const { EditPlan } = await import("../src/schema.js");
-    const make = (captions: { start: number; end: number; text: string; emphasis?: string[] }[]) =>
-      EditPlan.parse({
-        version: 1,
-        type: "talking-head",
-        description: "",
-        clips: [{ id: "clip1", path: "/x.mp4", duration: 10, width: 1080, height: 1920, hasAudio: true }],
-        timeline: [{ clipId: "clip1", start: 0, end: 6 }],
-        captions,
-        template: { id: "t", subtitleStyle: "bold-highlight" },
-      });
-    const dir = mkdtempSync(join(tmpdir(), "eddi-pop-"));
-    const withEmphasis = await buildOverlays(make([{ start: 1, end: 3, text: "오늘은 보조배터리", emphasis: ["보조배터리"] }]), { workDir: join(dir, "a") });
-    expect(withEmphasis).toHaveLength(POP_SCALES.length + 1);
-    // 프레임이 시간 순서로 이어지고 마지막 장이 자막 끝까지 간다.
-    expect(withEmphasis[0]!.start).toBe(1);
-    expect(withEmphasis.at(-1)!.end).toBe(3);
-    withEmphasis.slice(1).forEach((o, i) => expect(o.start).toBeCloseTo(withEmphasis[i]!.end, 6));
-
-    const plain = await buildOverlays(make([{ start: 1, end: 3, text: "오늘은 보조배터리" }]), { workDir: join(dir, "b") });
-    expect(plain).toHaveLength(1);
   });
 });
 

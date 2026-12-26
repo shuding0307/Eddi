@@ -36,19 +36,12 @@ type StyleSpec = {
   stroke: number;
   box: boolean;
   highlight: boolean;
-  /** 강조 단어를 키우는 배율. 1 이면 키우지 않는다. */
-  emphasisScale: number;
 };
 
-/** 강조 단어가 자리 잡았을 때의 확대 배율, 그리고 나타날 때 튀어나오는 크기 변화(배율 1 기준). */
-export const EMPHASIS_SCALE = 1.25;
-export const POP_SCALES = [1.0, 1.4, 1.25];
-const POP_FRAME_SEC = 0.06;
-
 const STYLES: Record<SubtitleStyle, StyleSpec> = {
-  clean: { weight: 600, size: 68, stroke: 10, box: false, highlight: false, emphasisScale: EMPHASIS_SCALE },
-  "bold-highlight": { weight: 800, size: 84, stroke: 14, box: false, highlight: true, emphasisScale: EMPHASIS_SCALE },
-  box: { weight: 600, size: 64, stroke: 0, box: true, highlight: false, emphasisScale: EMPHASIS_SCALE },
+  clean: { weight: 600, size: 68, stroke: 10, box: false, highlight: false },
+  "bold-highlight": { weight: 800, size: 84, stroke: 14, box: false, highlight: true },
+  box: { weight: 600, size: 64, stroke: 0, box: true, highlight: false },
 };
 
 /** 공백 단위로 줄바꿈하고, 한 단어가 너무 길면 글자 단위로 나눈다. */
@@ -92,31 +85,15 @@ function drawBlock(
   ctx: SKRSContext2D,
   lines: string[][],
   style: StyleSpec,
-  font: CaptionFont,
   emphasis: Set<string>,
   centerY: number,
-  /** 강조 단어를 지금 이 배율로 그린다(튀어나오는 효과용). 자리는 `style.emphasisScale` 기준으로 잡는다. */
-  drawScale = style.emphasisScale,
 ) {
-  const base = fontCss(font, style.weight, style.size);
-  const scaledFont = (scale: number) => fontCss(font, style.weight, Math.round(style.size * scale));
-  // 키운 단어가 윗줄·아랫줄에 닿지 않도록 강조가 있는 블록은 줄 간격을 조금 넓힌다.
-  const hasEmphasis = lines.some((l) => l.some((w) => emphasis.has(w)));
-  const lineHeight = Math.round(style.size * 1.3 * (hasEmphasis && style.emphasisScale > 1 ? 1.1 : 1));
-  const scaleOf = (word: string) => (emphasis.has(word) ? style.emphasisScale : 1);
-
-  /** 단어가 차지하는 자리 폭: 항상 자리 잡은 배율 기준이라 튀어나오는 동안에도 줄바꿈이 흔들리지 않는다. */
-  const slotWidth = (word: string) => {
-    ctx.font = scaledFont(scaleOf(word));
-    return ctx.measureText(word).width;
-  };
-  ctx.font = base;
+  const lineHeight = Math.round(parseInt(ctx.font.match(/(\d+)px/)?.[1] ?? "68", 10) * 1.3);
   const spaceW = ctx.measureText(" ").width;
-  const lineWidth = (words: string[]) => words.reduce((sum, w) => sum + slotWidth(w), 0) + spaceW * (words.length - 1);
   const top = centerY - (lines.length * lineHeight) / 2;
 
   if (style.box) {
-    const widest = Math.max(...lines.map(lineWidth));
+    const widest = Math.max(...lines.map((l) => ctx.measureText(l.join(" ")).width));
     const padX = 40;
     const padY = 24;
     ctx.fillStyle = "rgba(0, 0, 0, 0.62)";
@@ -135,24 +112,18 @@ function drawBlock(
   ctx.textAlign = "left";
   ctx.lineJoin = "round";
   lines.forEach((words, row) => {
-    let x = (OUTPUT_WIDTH - lineWidth(words)) / 2;
+    const lineW = ctx.measureText(words.join(" ")).width;
+    let x = (OUTPUT_WIDTH - lineW) / 2;
     const y = top + row * lineHeight + lineHeight / 2;
     for (const word of words) {
-      const slot = slotWidth(word);
-      const emphasized = emphasis.has(word);
-      // 강조 단어는 자리 한가운데를 기준으로 커졌다 자리 잡는다.
-      const scale = emphasized ? drawScale : 1;
-      ctx.font = scaledFont(scale);
-      const w = ctx.measureText(word).width;
-      const wx = x + (slot - w) / 2;
       if (style.stroke > 0) {
         ctx.lineWidth = style.stroke;
         ctx.strokeStyle = "#000000";
-        ctx.strokeText(word, wx, y);
+        ctx.strokeText(word, x, y);
       }
-      ctx.fillStyle = style.highlight && emphasized ? ACCENT : "#FFFFFF";
-      ctx.fillText(word, wx, y);
-      x += slot + spaceW;
+      ctx.fillStyle = style.highlight && emphasis.has(word) ? ACCENT : "#FFFFFF";
+      ctx.fillText(word, x, y);
+      x += ctx.measureText(word).width + spaceW;
     }
   });
 }
@@ -162,28 +133,17 @@ export function renderCaptionPng(
   caption: Pick<Caption, "text" | "emphasis">,
   style: SubtitleStyle,
   font: CaptionFont = DEFAULT_CAPTION_FONT,
-  /** 강조 단어를 지금 이 배율로 그린다. 생략하면 자리 잡은 배율. */
-  emphasisScale?: number,
 ): Buffer {
   const spec = STYLES[style];
   const canvas = createCanvas(OUTPUT_WIDTH, STRIP_HEIGHT);
   const ctx = canvas.getContext("2d");
-  const emphasis = new Set(caption.emphasis ?? []);
-  const slot = (word: string) => {
-    ctx.font = fontCss(font, spec.weight, Math.round(spec.size * (emphasis.has(word) ? spec.emphasisScale : 1)));
-    return ctx.measureText(word).width;
-  };
   ctx.font = fontCss(font, spec.weight, spec.size);
-  const spaceW = ctx.measureText(" ").width;
   const lines = wrapWords(
     caption.text.split(/\s+/).filter(Boolean),
-    (s) => {
-      const words = s.split(" ");
-      return words.reduce((sum, w) => sum + slot(w), 0) + spaceW * (words.length - 1);
-    },
+    (s) => ctx.measureText(s).width,
     MAX_TEXT_WIDTH,
   );
-  drawBlock(ctx, lines, spec, font, emphasis, STRIP_HEIGHT / 2, emphasisScale);
+  drawBlock(ctx, lines, spec, new Set(caption.emphasis ?? []), STRIP_HEIGHT / 2);
   return canvas.toBuffer("image/png");
 }
 
@@ -194,7 +154,7 @@ export function renderHookPng(text: string, font: CaptionFont = DEFAULT_CAPTION_
   ctx.font = fontCss(font, 800, 92);
   const words = text.split(/\s+/).filter(Boolean);
   const lines = wrapWords(words, (s) => ctx.measureText(s).width, MAX_TEXT_WIDTH);
-  drawBlock(ctx, lines, { weight: 800, size: 92, stroke: 16, box: false, highlight: true, emphasisScale: 1 }, font, new Set(words), STRIP_HEIGHT / 2);
+  drawBlock(ctx, lines, { weight: 800, size: 92, stroke: 16, box: false, highlight: true }, new Set(words), STRIP_HEIGHT / 2);
   return canvas.toBuffer("image/png");
 }
 
@@ -208,7 +168,7 @@ export function renderCardPng(text: string, font: CaptionFont = DEFAULT_CAPTION_
   const ctx = canvas.getContext("2d");
   ctx.font = fontCss(font, 800, 72);
   const lines = wrapWords(text.split(/\s+/).filter(Boolean), (s) => ctx.measureText(s).width, MAX_TEXT_WIDTH);
-  drawBlock(ctx, lines, { weight: 800, size: 72, stroke: 0, box: true, highlight: false, emphasisScale: 1 }, font, new Set(), STRIP_HEIGHT / 2);
+  drawBlock(ctx, lines, { weight: 800, size: 72, stroke: 0, box: true, highlight: false }, new Set(), STRIP_HEIGHT / 2);
   return canvas.toBuffer("image/png");
 }
 
@@ -218,25 +178,10 @@ export async function buildOverlays(plan: EditPlan, opts: ComposeOptions): Promi
   const overlays: Overlay[] = [];
   const font = plan.template.captionFont ?? DEFAULT_CAPTION_FONT;
 
-  const captionY = CAPTION_Y[plan.template.captionPosition ?? "bottom"];
   for (const [i, cap] of plan.captions.entries()) {
-    const name = String(i).padStart(3, "0");
-    const hasEmphasis = (cap.emphasis ?? []).some((w) => cap.text.split(/\s+/).includes(w));
-    // 강조 단어가 있으면 처음 0.2초 동안 튀어나왔다 자리 잡는다(프레임 몇 장을 시간 구간별로 겹친다).
-    const popSec = POP_FRAME_SEC * POP_SCALES.length;
-    const pop = hasEmphasis && cap.end - cap.start > popSec + 0.1;
-    let from = cap.start;
-    if (pop) {
-      for (const [k, scale] of POP_SCALES.entries()) {
-        const png = join(opts.workDir, `caption-${name}-pop${k}.png`);
-        await writeFile(png, renderCaptionPng(cap, plan.template.subtitleStyle, font, scale));
-        overlays.push({ png, start: from, end: from + POP_FRAME_SEC, y: captionY, height: STRIP_HEIGHT });
-        from += POP_FRAME_SEC;
-      }
-    }
-    const png = join(opts.workDir, `caption-${name}.png`);
+    const png = join(opts.workDir, `caption-${String(i).padStart(3, "0")}.png`);
     await writeFile(png, renderCaptionPng(cap, plan.template.subtitleStyle, font));
-    overlays.push({ png, start: from, end: cap.end, y: captionY, height: STRIP_HEIGHT });
+    overlays.push({ png, start: cap.start, end: cap.end, y: CAPTION_Y[plan.template.captionPosition ?? "bottom"], height: STRIP_HEIGHT });
   }
 
   // 후킹 문구는 처음 보여지는 장면 위에 띄운다. 반응형은 맨 앞 훅 장면 길이만큼, 나머지는 3초.
