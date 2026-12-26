@@ -172,6 +172,15 @@ describe("ClaudePlanner", () => {
     expect(text).toContain("speechRanges");
   });
 
+  it("참고 이미지는 이미지 블록으로 붙고, 없으면 문자열 하나로 보낸다", async () => {
+    const { create, requests } = fake(reply(output()), reply(output()));
+    await new ClaudePlanner({ create }).plan(input({ references: [{ mimeType: "image/jpeg", data: "QUJD" }] }));
+    const content = requests[0]!.messages[0]!.content as { type: string }[];
+    expect(content.map((b) => b.type)).toEqual(["image", "text"]);
+    await new ClaudePlanner({ create }).plan(input());
+    expect(typeof requests[1]!.messages[0]!.content).toBe("string");
+  });
+
   it("uses the configured model and can disable the fallback", async () => {
     const { create, requests } = fake(reply(output()));
     await new ClaudePlanner({ create, model: "claude-sonnet-5-5", fallback: false }).plan(input());

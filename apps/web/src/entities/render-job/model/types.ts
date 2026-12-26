@@ -15,6 +15,8 @@ export interface RenderJob {
   /** 사용자가 정한 후킹 문구. 없으면 AI 가 만든다 */
   hookText?: string;
   clipNames: string[];
+  /** 사용자가 올린 참고 이미지 파일 이름. AI 가 원하는 결과의 모습을 참고한다 */
+  referenceNames?: string[];
   /** 사용자가 정한 영상 길이 상한(초) */
   durationSec: number;
   /** 말 없는 시연 장면을 배속할지 (제품 시연) */

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 import type { RenderJob, ReviewState } from '../model/types';
-import { dataDir, jobDir, jobFile, reviewFile } from './paths';
+import { dataDir, jobDir, jobFile, referencesDir, reviewFile } from './paths';
 
 const clipsDir = (id: string) => join(jobDir(id), 'clips');
 
@@ -21,6 +21,7 @@ export async function createJob(
     | 'cta'
     | 'hookText'
     | 'clipNames'
+    | 'referenceNames'
     | 'durationSec'
     | 'speedUp'
     | 'autoRotate'
@@ -105,4 +106,35 @@ export async function readReview(id: string): Promise<ReviewState | undefined> {
   } catch {
     return undefined;
   }
+}
+
+/** 올린 참고 이미지 경로(순번 순). 없으면 빈 배열. */
+export async function listReferencePaths(id: string): Promise<string[]> {
+  try {
+    return (await readdir(referencesDir(id))).sort().map((n) => join(referencesDir(id), n));
+  } catch {
+    return [];
+  }
+}
+
+/** 다시 편집할 때 원본 작업의 참고 이미지를 새 작업 폴더로 복사한다. */
+export async function copyReferences(fromId: string, toId: string): Promise<string[]> {
+  if ((await listReferencePaths(fromId)).length === 0) return [];
+  await cp(referencesDir(fromId), referencesDir(toId), { recursive: true });
+  return listReferencePaths(toId);
+}
+
+/** 참고 이미지를 작업 폴더에 순번 이름으로 저장한다(파일명은 사용자 입력이라 확장자만 쓴다). */
+export async function saveReferences(jobId: string, files: File[]): Promise<string[]> {
+  if (files.length === 0) return [];
+  const dir = referencesDir(jobId);
+  await mkdir(dir, { recursive: true });
+  const paths: string[] = [];
+  for (const [i, file] of files.entries()) {
+    const ext = /\.[A-Za-z0-9]{1,5}$/.exec(file.name)?.[0].toLowerCase() ?? '.jpg';
+    const path = join(dir, `${String(i + 1).padStart(2, '0')}${ext}`);
+    await writeFile(path, Buffer.from(await file.arrayBuffer()));
+    paths.push(path);
+  }
+  return paths;
 }

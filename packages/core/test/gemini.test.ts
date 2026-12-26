@@ -42,11 +42,12 @@ const analyses = (): ClipAnalysis[] => [
   },
 ];
 
-const input = (): PlannerInput => ({
+const input = (extra: Partial<PlannerInput> = {}): PlannerInput => ({
   type: "product-demo",
   description: "보조배터리 리뷰",
   analyses: analyses(),
   maxDuration: MAX_DURATION_SEC,
+  ...extra,
 });
 
 const out = JSON.stringify({
@@ -108,6 +109,25 @@ describe("GeminiPlanner", () => {
     expect(cfg.responseMimeType).toBe("application/json");
     expect(cfg.responseJsonSchema).toBeTruthy();
     expect(cfg.systemInstruction).toContain("제품 시연");
+  });
+
+  it("참고 이미지는 요청에 이미지 파트로 붙고 프롬프트가 장수를 알려 준다", async () => {
+    const f = fake(reply(out));
+    await new GeminiPlanner({ create: f.create }).plan(
+      input({ references: [{ mimeType: "image/jpeg", data: "QUJD" }, { mimeType: "image/jpeg", data: "REVG" }] }),
+    );
+    const parts = (f.calls[0]!.contents as { parts: Record<string, unknown>[] }[])[0]!.parts;
+    expect(parts.filter((p) => "inlineData" in p)).toHaveLength(2);
+    expect(parts.at(-1)).toHaveProperty("text");
+    expect(String(parts.at(-1)!.text)).toContain('"referenceImages": 2');
+    expect(f.calls[0]!.config!.systemInstruction).toContain("referenceImages");
+
+    // 이미지가 없으면 텍스트 파트 하나뿐이고 장수 항목도 없다.
+    const g = fake(reply(out));
+    await new GeminiPlanner({ create: g.create }).plan(input());
+    const plain = (g.calls[0]!.contents as { parts: Record<string, unknown>[] }[])[0]!.parts;
+    expect(plain).toHaveLength(1);
+    expect(String(plain[0]!.text)).not.toContain("referenceImages");
   });
 
   it("잘못된 JSON 이면 재시도하고 오류를 피드백으로 넘긴다", async () => {

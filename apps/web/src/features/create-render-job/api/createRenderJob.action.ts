@@ -5,12 +5,12 @@ import { join } from 'node:path';
 
 import { redirect } from 'next/navigation';
 
-import { createJob, jobDir, startRenderJob, updateJob } from '@/entities/render-job/server';
+import { createJob, jobDir, saveReferences, startRenderJob, updateJob } from '@/entities/render-job/server';
 
 import { createRenderJobSchema, readCreateRenderJobForm } from '../model/createRenderJobSchema';
 
 export interface CreateRenderJobState {
-  fieldErrors?: Partial<Record<'type' | 'description' | 'clips' | 'durationSec', string>>;
+  fieldErrors?: Partial<Record<'type' | 'description' | 'clips' | 'durationSec' | 'references' | 'hookText', string>>;
   message?: string;
 }
 
@@ -24,15 +24,26 @@ export async function createRenderJobAction(
     const fieldErrors: NonNullable<CreateRenderJobState['fieldErrors']> = {};
     for (const issue of parsed.error.issues) {
       const key = String(issue.path[0]) as keyof typeof fieldErrors;
-      if (key === 'type' || key === 'description' || key === 'clips' || key === 'durationSec') {
+      if (
+        key === 'type' ||
+        key === 'description' ||
+        key === 'clips' ||
+        key === 'durationSec' ||
+        key === 'references' ||
+        key === 'hookText'
+      ) {
         fieldErrors[key] ??= issue.message;
       }
     }
     return { fieldErrors };
   }
 
-  const { clips, ...rest } = parsed.data;
-  const job = await createJob({ ...rest, clipNames: clips.map((c) => c.name) });
+  const { clips, references, ...rest } = parsed.data;
+  const job = await createJob({
+    ...rest,
+    clipNames: clips.map((c) => c.name),
+    ...(references.length > 0 ? { referenceNames: references.map((r) => r.name) } : {}),
+  });
 
   const dir = join(jobDir(job.id), 'clips');
   await mkdir(dir, { recursive: true });
@@ -45,8 +56,10 @@ export async function createRenderJobAction(
     paths.push(path);
   }
 
+  const referencePaths = await saveReferences(job.id, references);
+
   try {
-    startRenderJob(job, paths);
+    startRenderJob(job, paths, referencePaths);
   } catch (err) {
     await updateJob(job.id, { status: 'failed', error: err instanceof Error ? err.message : String(err) });
   }

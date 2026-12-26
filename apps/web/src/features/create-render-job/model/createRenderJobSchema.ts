@@ -12,6 +12,8 @@ import {
   MAX_CLIP_MB,
   MAX_DESCRIPTION_LENGTH,
   MAX_HOOK_LENGTH,
+  MAX_REFERENCES,
+  MAX_REFERENCE_MB,
 } from '@/shared/config';
 
 const SPEED_UP_TYPES = new Set<string>(['product-demo', 'reaction']);
@@ -33,6 +35,14 @@ export const createRenderJobSchema = z.object({
   productName: z.string().trim().max(60).optional(),
   cta: z.string().trim().max(60).optional(),
   hookText: z.string().trim().max(MAX_HOOK_LENGTH, `후킹 문구는 ${MAX_HOOK_LENGTH}자까지 적을 수 있어요.`).optional(),
+  references: z
+    .array(
+      z
+        .instanceof(File)
+        .refine((f) => f.type.startsWith('image/'), '참고 이미지는 이미지 파일만 올릴 수 있어요.')
+        .refine((f) => f.size <= MAX_REFERENCE_MB * 1024 * 1024, `이미지 하나는 ${MAX_REFERENCE_MB}MB 이하여야 해요.`),
+    )
+    .max(MAX_REFERENCES, `참고 이미지는 ${MAX_REFERENCES}장까지 올릴 수 있어요.`),
   clips: z
     .array(
       z
@@ -64,6 +74,7 @@ export function readCreateRenderJobForm(form: FormData) {
     productName: text('productName'),
     cta: text('cta'),
     hookText: text('hookText'),
+    references: form.getAll('references').filter((f): f is File => f instanceof File && f.size > 0),
     clips: form.getAll('clips').filter((f): f is File => f instanceof File && f.size > 0),
   };
 }
