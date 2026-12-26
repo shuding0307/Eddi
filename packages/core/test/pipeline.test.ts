@@ -128,4 +128,27 @@ describe.skipIf(process.platform !== "darwin")("runPipeline (mock providers)", (
     expect(await y("top")).toBe(300);
     expect(await y("middle")).toBe(600);
   }, 120_000);
+
+  it("AI 계획이 실패해 규칙 기반으로 되돌아가면 추가 요청이 반영되지 않았다고 알려 준다", async () => {
+    const infos: string[] = [];
+    const asked: (string | undefined)[] = [];
+    const out = join(dir, "instr", "final.mp4");
+    const result = await planStage({
+      type: "talking-head",
+      description: "",
+      clipPaths: [files[0]!],
+      outPath: out,
+      instructions: "후킹 문구는 '충전 끝판왕'으로",
+      planner: {
+        plan: async (input) => {
+          asked.push(input.instructions);
+          throw new Error("모델 오류");
+        },
+      },
+      onInfo: (m) => infos.push(m),
+    });
+    expect(result.planSource).toBe("fallback");
+    expect(asked[0]).toBe("후킹 문구는 '충전 끝판왕'으로");
+    expect(infos.some((m) => m.includes("추가 요청"))).toBe(true);
+  }, 120_000);
 });

@@ -33,6 +33,8 @@ export interface RenderJob {
   tokens?: { input: number; output: number };
   /** 같은 말을 반복한 곳의 수. 0보다 크면 편집 계획 뒤에 사람이 테이크를 고르는 검토 단계를 거친다 */
   reviewCount?: number;
+  /** 다시 편집할 때 사용자가 AI 에게 적은 추가 요청 */
+  prompt?: string;
   /** 편집 중 알려 줄 일 (예: 화면을 돌려 세운 클립) */
   notes?: string[];
   /** 다시 편집으로 만든 작업이면 원본 작업 id */

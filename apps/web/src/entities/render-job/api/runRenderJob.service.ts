@@ -98,6 +98,7 @@ export function startRenderJob(job: RenderJob, clipPaths: string[]): void {
   if (!job.autoRotate) args.push('--no-auto-rotate');
   if (job.productName) args.push('--product', job.productName);
   if (job.cta) args.push('--cta', job.cta);
+  if (job.prompt) args.push('--prompt', job.prompt);
   args.push(...clipPaths);
 
   void enqueue(job.id, () => updateJob(job.id, { status: 'running' }));

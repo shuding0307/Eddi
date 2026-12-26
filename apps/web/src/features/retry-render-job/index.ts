@@ -1,1 +1,1 @@
-export { RetryButton } from './ui/RetryButton';
+export { RetryForm } from './ui/RetryForm';

@@ -156,3 +156,35 @@ describe("자막 서체", () => {
     }
   });
 });
+
+describe("후킹 문구", () => {
+  it("첫 장면 동안만 자막과 겹치지 않는 자리에 띄운다", async () => {
+    const { buildOverlays, HOOK_Y, CAPTION_Y } = await import("../src/compose.js");
+    const { EditPlan } = await import("../src/schema.js");
+    const plan = (type: "talking-head" | "reaction", position?: "top" | "bottom") =>
+      EditPlan.parse({
+        version: 1,
+        type,
+        description: "",
+        clips: [{ id: "clip1", path: "/x.mp4", duration: 20, width: 1080, height: 1920, hasAudio: true }],
+        timeline: [
+          { clipId: "clip1", start: 10, end: 13.5 },
+          { clipId: "clip1", start: 0, end: 8 },
+        ],
+        captions: [],
+        template: { id: "t", subtitleStyle: "clean", hookText: "이거 모르면 손해", ...(position ? { captionPosition: position } : {}) },
+      });
+    const dir = mkdtempSync(join(tmpdir(), "eddi-hook-"));
+    const talk = await buildOverlays(plan("talking-head"), { workDir: join(dir, "a") });
+    expect(talk[0]).toMatchObject({ start: 0, end: 3, y: HOOK_Y.bottom });
+
+    // 반응형은 맨 앞 훅 장면(3.5초) 동안 보인다.
+    const reaction = await buildOverlays(plan("reaction"), { workDir: join(dir, "b") });
+    expect(reaction[0]).toMatchObject({ start: 0, end: 3.5 });
+
+    // 자막이 위쪽이면 후킹 문구는 아래쪽으로 간다.
+    const top = await buildOverlays(plan("talking-head", "top"), { workDir: join(dir, "c") });
+    expect(top[0]!.y).toBe(HOOK_Y.top);
+    expect(Math.abs(HOOK_Y.top - CAPTION_Y.top)).toBeGreaterThan(400);
+  });
+});

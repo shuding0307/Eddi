@@ -25,6 +25,7 @@ export async function createJob(
     | 'autoRotate'
     | 'captionPosition'
     | 'captionFont'
+    | 'prompt'
     | 'retryOf'
   >,
 ): Promise<RenderJob> {

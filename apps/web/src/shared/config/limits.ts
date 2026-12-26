@@ -21,3 +21,5 @@ export const CAPTION_FONT_LABEL: Record<CaptionFont, string> = {
   jua: '주아',
 };
 export const DEFAULT_CAPTION_FONT: CaptionFont = 'pretendard';
+
+export const MAX_PROMPT_LENGTH = 500;

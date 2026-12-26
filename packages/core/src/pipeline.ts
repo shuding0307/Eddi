@@ -32,6 +32,8 @@ export type PlanStageOptions = {
   allowSpeedUp?: boolean;
   /** 가로로 찍힌 클립의 화면이 옆으로 누웠는지 AI 로 확인해 세운다. 기본 켬. */
   autoRotate?: boolean;
+  /** 다시 편집할 때 사용자가 적은 추가 요청. AI 편집 계획에만 반영된다. */
+  instructions?: string;
   /** 사용자가 입력한 템플릿 값(제품명, CTA, 자막 스타일 등). 계획의 기본값보다 우선한다. */
   template?: Partial<Template>;
   onStep?: (step: string) => void;
@@ -84,6 +86,7 @@ export async function planStage(opts: PlanStageOptions): Promise<PlanStageResult
     maxDuration = MAX_DURATION_SEC,
     allowSpeedUp = type === "product-demo",
     autoRotate = true,
+    instructions,
     template,
     onStep = () => {},
     onInfo = () => {},
@@ -123,7 +126,11 @@ export async function planStage(opts: PlanStageOptions): Promise<PlanStageResult
     analyses,
     maxDuration: Math.min(maxDuration, MAX_DURATION_SEC),
     allowSpeedUp,
+    ...(instructions ? { instructions } : {}),
   });
+  if (instructions && result.source === "fallback") {
+    onInfo("추가 요청은 AI 편집 계획에서만 반영돼요. 이번에는 기본 규칙으로 편집해서 반영되지 않았어요");
+  }
 
   let plan = template
     ? EditPlan.parse({ ...result.plan, template: { ...result.plan.template, ...template } })

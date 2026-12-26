@@ -10,5 +10,6 @@ export {
   MAX_CLIPS,
   MAX_CLIP_MB,
   MAX_DESCRIPTION_LENGTH,
+  MAX_PROMPT_LENGTH,
 } from './limits';
 export type { CaptionFont, CaptionPosition } from './limits';

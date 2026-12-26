@@ -6,7 +6,7 @@ import { type SKRSContext2D, createCanvas } from "@napi-rs/canvas";
 import { OUTPUT_HEIGHT, OUTPUT_WIDTH } from "./edit.js";
 import { fontCss } from "./fonts.js";
 import type { Caption, CaptionFont, CaptionPosition, EditPlan, SubtitleStyle } from "./schema.js";
-import { timelineDuration } from "./schema.js";
+import { segmentDuration, timelineDuration } from "./schema.js";
 
 const run = promisify(execFile);
 
@@ -147,6 +147,21 @@ export function renderCaptionPng(
   return canvas.toBuffer("image/png");
 }
 
+/** 후킹 문구: 큰 글씨 + 강조색, 첫 장면 위에 띄운다. */
+export function renderHookPng(text: string, font: CaptionFont = DEFAULT_CAPTION_FONT): Buffer {
+  const canvas = createCanvas(OUTPUT_WIDTH, STRIP_HEIGHT);
+  const ctx = canvas.getContext("2d");
+  ctx.font = fontCss(font, 800, 92);
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines = wrapWords(words, (s) => ctx.measureText(s).width, MAX_TEXT_WIDTH);
+  drawBlock(ctx, lines, { weight: 800, size: 92, stroke: 16, box: false, highlight: true }, new Set(words), STRIP_HEIGHT / 2);
+  return canvas.toBuffer("image/png");
+}
+
+/** 후킹 문구 자리. 자막이 아래면 위쪽에, 자막이 위·가운데면 아래쪽에 둬 겹치지 않게 한다. */
+export const HOOK_Y: Record<CaptionPosition, number> = { top: 1000, middle: 1000, bottom: 350 };
+const HOOK_DEFAULT_SEC = 3;
+
 /** 제품명(처음 3초)·CTA(마지막 3초) 카드를 그린다. */
 export function renderCardPng(text: string, font: CaptionFont = DEFAULT_CAPTION_FONT): Buffer {
   const canvas = createCanvas(OUTPUT_WIDTH, STRIP_HEIGHT);
@@ -167,6 +182,19 @@ export async function buildOverlays(plan: EditPlan, opts: ComposeOptions): Promi
     const png = join(opts.workDir, `caption-${String(i).padStart(3, "0")}.png`);
     await writeFile(png, renderCaptionPng(cap, plan.template.subtitleStyle, font));
     overlays.push({ png, start: cap.start, end: cap.end, y: CAPTION_Y[plan.template.captionPosition ?? "bottom"], height: STRIP_HEIGHT });
+  }
+
+  // 후킹 문구는 처음 보여지는 장면 위에 띄운다. 반응형은 맨 앞 훅 장면 길이만큼, 나머지는 3초.
+  const hook = plan.template.hookText?.trim();
+  const first = plan.timeline[0];
+  const hookEnd = Math.min(
+    total,
+    plan.type === "reaction" && first && plan.timeline.length >= 2 ? segmentDuration(first) : HOOK_DEFAULT_SEC,
+  );
+  if (hook && hookEnd > 0) {
+    const png = join(opts.workDir, "hook.png");
+    await writeFile(png, renderHookPng(hook, font));
+    overlays.push({ png, start: 0, end: hookEnd, y: HOOK_Y[plan.template.captionPosition ?? "bottom"], height: STRIP_HEIGHT });
   }
 
   const cards: { text: string | undefined; start: number; end: number; y: number; name: string }[] = [
