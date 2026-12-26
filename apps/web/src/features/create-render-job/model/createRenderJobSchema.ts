@@ -14,6 +14,8 @@ import {
   MAX_HOOK_LENGTH,
 } from '@/shared/config';
 
+const SPEED_UP_TYPES = new Set<string>(['product-demo', 'reaction']);
+
 export const createRenderJobSchema = z.object({
   type: z.enum(VIDEO_TYPES, { message: '영상 유형을 선택해 주세요.' }),
   description: z
@@ -54,8 +56,8 @@ export function readCreateRenderJobForm(form: FormData) {
     type: form.get('type'),
     description: form.get('description') ?? '',
     durationSec: Number(form.get('durationSec') ?? DEFAULT_DURATION_SEC),
-    // 체크박스는 체크했을 때만 값이 온다. 배속은 제품 시연에서만 의미가 있다.
-    speedUp: form.get('type') === 'product-demo' && form.get('speedUp') === 'on',
+    // 체크박스는 체크했을 때만 값이 온다. 배속은 시연 화면이 있는 제품 시연·반응형에서만 의미가 있다.
+    speedUp: SPEED_UP_TYPES.has(String(form.get('type'))) && form.get('speedUp') === 'on',
     autoRotate: form.get('autoRotate') === 'on',
     captionPosition: form.get('captionPosition') ?? DEFAULT_CAPTION_POSITION,
     captionFont: form.get('captionFont') ?? DEFAULT_CAPTION_FONT,

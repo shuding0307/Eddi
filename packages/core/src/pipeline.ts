@@ -28,7 +28,7 @@ export type PlanStageOptions = {
   orientation?: OrientationDetector;
   /** 영상 길이 상한(초). 기본은 60. */
   maxDuration?: number;
-  /** 말 없는 시연 장면을 배속할지. 기본은 제품 시연일 때만 켬. */
+  /** 말 없는 시연 장면을 배속할지. 기본 켬. */
   allowSpeedUp?: boolean;
   /** 가로로 찍힌 클립의 화면이 옆으로 누웠는지 AI 로 확인해 세운다. 기본 켬. */
   autoRotate?: boolean;
@@ -84,7 +84,7 @@ export async function planStage(opts: PlanStageOptions): Promise<PlanStageResult
     describer = new MockFrameDescriber(),
     orientation = new MockOrientationDetector(),
     maxDuration = MAX_DURATION_SEC,
-    allowSpeedUp = type === "product-demo",
+    allowSpeedUp = true,
     autoRotate = true,
     instructions,
     template,

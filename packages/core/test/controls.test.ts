@@ -193,7 +193,7 @@ describe("반응형 훅", () => {
       version: 1,
       type: "reaction",
       description: "x",
-      clips: [clip("face", 30), clip("use", 12)],
+      clips: [clip("face", 12), clip("use", 12)],
       timeline: [
         { clipId: "face", start: 0, end },
         { clipId: "use", start: 0, end: 5 },
@@ -285,5 +285,105 @@ describe("제품 시연은 클립 전체를 골고루 보여 준다", () => {
       });
     expect(typeIssues(make(30))[0]).toContain("골고루");
     expect(typeIssues(make(80))).toHaveLength(0);
+  });
+});
+
+describe("반응형의 시연(사용) 클립", () => {
+  // 실제 사례: 100초짜리 게임 화면. 말하는 구간은 2% 뿐인데 음성 인식이 "뱃볼의" 같은 말을 지어냈다.
+  const mumble = {
+    clipId: "demo",
+    language: "ko",
+    text: "뱃볼의",
+    words: [{ text: "뱃볼의", start: 15, end: 16.26 }],
+  };
+  const demo = (): ClipAnalysis => ({
+    clip: clip("demo", 100),
+    silence: [{ start: 0, end: 15 }, { start: 16.1, end: 100 }],
+    transcript: mumble,
+  });
+  const face = (): ClipAnalysis => ({
+    clip: clip("face", 8),
+    silence: [{ start: 0, end: 0.5 }],
+    transcript: words("face", 1),
+  });
+
+  it("말이 거의 없는 긴 클립은 시연 화면으로 본다", async () => {
+    const { isDemoClip } = await import("../src/demo.js");
+    expect(isDemoClip(demo())).toBe(true);
+    expect(isDemoClip(face())).toBe(false);
+    // 길어도 계속 말하는 클립은 시연이 아니다.
+    expect(isDemoClip({ clip: clip("talk", 100), silence: [] })).toBe(false);
+  });
+
+  it("규칙 기반 계획: 앞 몇 초만 쓰지 않고 클립 전체에서 뽑아 배속하며, 훅은 얼굴 클립에서 뽑는다", () => {
+    const plan = fallbackPlan(input([face(), demo()], "reaction", { maxDuration: 15, allowSpeedUp: true }));
+    const demoSegs = plan.timeline.filter((s) => s.clipId === "demo");
+    expect(Math.max(...demoSegs.map((s) => s.end))).toBeGreaterThan(85);
+    expect(demoSegs.every((s) => s.speed === 2)).toBe(true);
+    expect(plan.timeline[0]!.clipId).toBe("face");
+    expect(timelineDuration(plan.timeline)).toBeLessThanOrEqual(15 + 1e-6);
+  });
+
+  it("배속을 끄면 1배속으로 골고루 뽑는다", () => {
+    const plan = fallbackPlan(input([face(), demo()], "reaction", { maxDuration: 15, allowSpeedUp: false }));
+    const demoSegs = plan.timeline.filter((s) => s.clipId === "demo");
+    expect(Math.max(...demoSegs.map((s) => s.end))).toBeGreaterThan(60);
+    expect(demoSegs.every((s) => s.speed === undefined)).toBe(true);
+  });
+
+  it("플래너가 시연 클립 앞부분만, 1배속으로만 쓰면 검증 오류로 되돌린다", () => {
+    const make = (end: number, speed?: number, start = 0) =>
+      EditPlan.parse({
+        version: 1,
+        type: "reaction",
+        description: "x",
+        clips: [clip("face", 8), clip("demo", 100)],
+        timeline: [
+          { clipId: "face", start: 0, end: 3 },
+          { clipId: "demo", start, end, ...(speed ? { speed } : {}) },
+        ],
+        captions: [],
+        template: { id: "t", subtitleStyle: "clean" },
+      });
+    const ctx = { analyses: [face(), demo()], allowSpeedUp: true };
+    const issues = typeIssues(make(10), ctx);
+    expect(issues.some((m) => m.includes("골고루"))).toBe(true);
+    expect(issues.some((m) => m.includes("배속"))).toBe(true);
+    // 끝까지 골고루 닿고 배속했으면 통과. 배속이 꺼져 있으면 배속 검사는 하지 않는다.
+    expect(typeIssues(make(80, 3), ctx)).toEqual([]);
+    expect(typeIssues(make(66, undefined, 60), { ...ctx, allowSpeedUp: false })).toEqual([]);
+  });
+});
+
+
+describe("유형과 상관없이 긴 클립은 전체에서 쓴다", () => {
+  const talk = (duration: number): ClipAnalysis => ({
+    clip: clip("talk", duration),
+    // 계속 말하는 긴 클립: 문장이 6초 간격으로 이어진다.
+    silence: Array.from({ length: Math.floor(duration / 6) }, (_, i) => ({ start: i * 6 + 3, end: i * 6 + 6 })),
+  });
+
+  it("말하는 긴 클립을 상한에 맞출 때 뒤를 자르지 않고 처음부터 끝까지 고르게 남긴다", () => {
+    const plan = fallbackPlan(input([talk(120)], "talking-head", { maxDuration: 30 }));
+    expect(timelineDuration(plan.timeline)).toBeLessThanOrEqual(30 + 1e-6);
+    expect(plan.timeline[0]!.start).toBeLessThan(10);
+    expect(Math.max(...plan.timeline.map((s) => s.end))).toBeGreaterThan(100);
+  });
+
+  it("플래너가 어떤 유형이든 긴 클립의 앞부분만 쓰면 검증 오류로 되돌린다", () => {
+    const make = (type: "talking-head" | "reaction" | "product-demo", end: number) =>
+      EditPlan.parse({
+        version: 1,
+        type,
+        description: "x",
+        clips: [clip("talk", 100)],
+        timeline: [{ clipId: "talk", start: 0, end }],
+        captions: [],
+        template: { id: "t", subtitleStyle: "clean" },
+      });
+    for (const type of ["talking-head", "reaction", "product-demo"] as const) {
+      expect(typeIssues(make(type, 20)).some((m) => m.includes("골고루"))).toBe(true);
+    }
+    expect(typeIssues(make("talking-head", 60)).some((m) => m.includes("골고루"))).toBe(false);
   });
 });

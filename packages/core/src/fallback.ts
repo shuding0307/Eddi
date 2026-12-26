@@ -1,4 +1,5 @@
 import { invertRanges } from "./analyze.js";
+import { isDemoClip } from "./demo.js";
 import type { ClipAnalysis, PlannerInput, Transcript } from "./providers.js";
 import {
   type Caption,
@@ -160,24 +161,42 @@ export function buildCaptions(transcripts: Transcript[], timeline: TimelineSegme
 export function fallbackPlan(input: PlannerInput): EditPlan {
   const { type, description, analyses, maxDuration, allowSpeedUp } = input;
 
-  let timeline: TimelineSegment[] = [];
+  // 말 없이 긴 시연·사용 화면은 앞부분만 쓰지 않고 클립 전체에서 골고루 뽑고, 켜져 있으면 배속한다.
+  // 토킹헤드는 말하는 영상이라 소리 없는 클립은 쓰지 않는다.
+  const demoIds = new Set(type === "talking-head" ? [] : analyses.filter(isDemoClip).map((a) => a.clip.id));
+  const perClip = new Map<string, TimelineSegment[]>();
   for (const a of analyses) {
+    if (demoIds.has(a.clip.id)) continue;
     const segs = speechSegments(a);
     if (segs.length > 0) {
-      timeline.push(...segs);
+      perClip.set(a.clip.id, segs);
     } else if (type === "product-demo") {
-      // 말 없는 시연 장면은 클립 전체에서 골고루 뽑고, 켜져 있으면 배속으로 더 많은 분량을 담는다.
       const speed = allowSpeedUp ? DEMO_SPEED : 1;
       const share = Math.max(MIN_SEGMENT * 4, maxDuration / analyses.length);
-      timeline.push(...spreadSegments(a.clip.id, a.clip.duration, share, speed));
+      perClip.set(a.clip.id, spreadSegments(a.clip.id, a.clip.duration, share, speed));
     } else if (type !== "talking-head") {
-      // 말 없는 시연·B-roll 클립은 앞부분만 쓴다.
-      timeline.push({ clipId: a.clip.id, start: 0, end: round(Math.min(a.clip.duration, SILENT_CLIP_MAX)) });
+      // 말 없는 짧은 B-roll 클립은 앞부분만 쓴다.
+      perClip.set(a.clip.id, [{ clipId: a.clip.id, start: 0, end: round(Math.min(a.clip.duration, SILENT_CLIP_MAX)) }]);
     }
   }
+  if (demoIds.size > 0) {
+    // 제품 시연은 클립 수로 똑같이 나눈다. 그 밖의 유형은 (반응형은 훅도 빼고) 다른 클립이 쓰고 남은 분량을 시연 클립이 나눠 쓴다.
+    const others = [...perClip.values()].flat().reduce((n, s) => n + segmentDuration(s), 0);
+    const hook = type === "reaction" ? HOOK_SEC : 0;
+    const share =
+      type === "product-demo"
+        ? Math.max(MIN_SEGMENT * 4, maxDuration / analyses.length)
+        : Math.max(MIN_SEGMENT * 4, (maxDuration - others - hook) / demoIds.size);
+    for (const a of analyses) {
+      if (!demoIds.has(a.clip.id)) continue;
+      perClip.set(a.clip.id, spreadSegments(a.clip.id, a.clip.duration, share, allowSpeedUp ? DEMO_SPEED : 1));
+    }
+  }
+  let timeline: TimelineSegment[] = analyses.flatMap((a) => perClip.get(a.clip.id) ?? []);
   if (type === "reaction") {
+    // 훅은 사람이 말하는 클립에서만 뽑는다(시연 화면에서 뽑지 않는다).
     const longest = timeline
-      .filter((seg) => seg.speed === undefined)
+      .filter((seg) => seg.speed === undefined && !demoIds.has(seg.clipId))
       .reduce<TimelineSegment | undefined>(
         (best, seg) => (!best || seg.end - seg.start > best.end - best.start ? seg : best),
         undefined,
@@ -192,8 +211,8 @@ export function fallbackPlan(input: PlannerInput): EditPlan {
     timeline = [{ clipId: first.id, start: 0, end: round(Math.min(first.duration, maxDuration)) }];
   }
 
-  // 상한을 넘으면 제품 시연은 구간을 고르게 덜어 내고, 나머지는 뒤에서부터 자른다.
-  const fitted = type === "product-demo" ? dropEvenly(timeline, maxDuration) : timeline;
+  // 상한을 넘으면 뒤를 자르지 않고 구간을 고르게 덜어 낸다(긴 영상도 처음부터 끝까지 쓰이게).
+  const fitted = dropEvenly(timeline, maxDuration);
   const capped: TimelineSegment[] = [];
   let used = 0;
   for (const seg of fitted) {
