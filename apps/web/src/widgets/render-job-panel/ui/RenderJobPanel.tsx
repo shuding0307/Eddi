@@ -33,6 +33,7 @@ export function RenderJobPanel({ initialJob }: Props) {
         {job.referenceNames && job.referenceNames.length > 0 && (
           <span className="text-xs text-ink/70">참고 이미지 {job.referenceNames.length}장</span>
         )}
+        {job.script && <span className="text-xs text-ink/70">대본 {job.script.split(/\n/).filter(Boolean).length}줄로 편집</span>}
         {job.hookText && <span className="text-xs text-ink/70">후킹 문구: {job.hookText}</span>}
         {job.prompt && <span className="text-xs text-ink/70">AI 요청: {job.prompt}</span>}
         <span className="text-xs text-ink/50">
@@ -78,7 +79,7 @@ export function RenderJobPanel({ initialJob }: Props) {
 
       {(job.status === 'done' || job.status === 'failed' || job.status === 'canceled') && (
         <Card className="flex flex-col gap-4">
-          <RetryForm jobId={job.id} initialPrompt={job.prompt} initialHook={job.hookText} referenceCount={job.referenceNames?.length ?? 0} />
+          <RetryForm jobId={job.id} initialPrompt={job.prompt} initialHook={job.hookText} referenceCount={job.referenceNames?.length ?? 0} initialScript={job.script} />
           <Link href="/" className="self-start text-sm font-semibold underline underline-offset-4">
             새로 만들기
           </Link>

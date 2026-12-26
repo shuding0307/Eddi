@@ -1,4 +1,5 @@
 import type { SilenceRange } from "./analyze.js";
+import type { ScriptMatch } from "./script.js";
 import type { Clip, Turn, VideoType } from "./schema.js";
 
 export type Word = { text: string; start: number; end: number };
@@ -60,6 +61,8 @@ export type PlannerInput = {
   maxDuration: number;
   /** 말 없는 시연 장면을 배속해도 되는지. 제품 시연에서만 켠다. */
   allowSpeedUp?: boolean;
+  /** 사용자가 준 대본과 영상 속 말을 맞춰 본 결과. 있으면 대본 순서대로 편집한다. */
+  script?: ScriptMatch[];
   /** 사용자가 올린 참고 이미지. AI 편집 계획에서만 쓴다. */
   references?: ReferenceImage[];
   /** 사용자가 다시 편집하면서 적은 추가 요청. 유형 규칙·길이 상한을 바꾸지는 못한다. */

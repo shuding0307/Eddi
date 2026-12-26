@@ -2,6 +2,8 @@ import { type SilenceRange, invertRanges } from "./analyze.js";
 import type { Clip } from "./schema.js";
 import type { Transcript } from "./providers.js";
 
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+
 const MIN_SPEECH_OVERLAP = 0.1;
 
 /**
@@ -17,3 +19,21 @@ export function dropSilentWords(t: Transcript, clip: Clip, silence: SilenceRange
   if (words.length === t.words.length) return t;
   return { ...t, words, text: words.map((w) => w.text).join(" ") };
 }
+
+/** 단어 목록을 0.6초 넘게 쉬는 지점마다 끊어 문장 단위 줄로 묶는다. */
+export function transcriptLines(t: Transcript, gap = 0.6): { start: number; end: number; text: string }[] {
+  const lines: { start: number; end: number; text: string }[] = [];
+  let cur: { start: number; end: number; words: string[] } | undefined;
+  for (const w of t.words) {
+    if (cur && w.start - cur.end <= gap) {
+      cur.end = w.end;
+      cur.words.push(w.text);
+    } else {
+      if (cur) lines.push({ start: round3(cur.start), end: round3(cur.end), text: cur.words.join(" ") });
+      cur = { start: w.start, end: w.end, words: [w.text] };
+    }
+  }
+  if (cur) lines.push({ start: round3(cur.start), end: round3(cur.end), text: cur.words.join(" ") });
+  return lines;
+}
+

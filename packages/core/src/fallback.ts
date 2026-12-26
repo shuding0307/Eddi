@@ -1,5 +1,6 @@
 import { invertRanges } from "./analyze.js";
 import { isDemoClip } from "./demo.js";
+import { buildScriptCaptions, scriptTimeline } from "./script.js";
 import type { ClipAnalysis, PlannerInput, Transcript } from "./providers.js";
 import {
   type Caption,
@@ -153,6 +154,20 @@ export function buildCaptions(transcripts: Transcript[], timeline: TimelineSegme
   return captions.filter((c) => c.end > c.start);
 }
 
+/** 길이 상한을 넘는 뒤쪽 구간을 자른다(마지막 구간은 상한에 맞춰 줄인다). */
+function capToDuration(timeline: TimelineSegment[], maxDuration: number): TimelineSegment[] {
+  const capped: TimelineSegment[] = [];
+  let used = 0;
+  for (const seg of timeline) {
+    const room = maxDuration - used;
+    if (room < MIN_SEGMENT) break;
+    const len = segmentDuration(seg);
+    capped.push(len <= room ? seg : { ...seg, end: round(seg.start + room * (seg.speed ?? 1)) });
+    used += Math.min(len, room);
+  }
+  return capped;
+}
+
 /**
  * LLM 없이 만드는 기본 계획: 업로드 순서, 무음 제거, 사용자가 정한 길이 상한.
  * 반응형은 가장 길게 말한 구간의 앞부분을 훅으로 맨 앞에 두고, 제품 시연은 말 없는 장면을 배속한다.
@@ -160,6 +175,23 @@ export function buildCaptions(transcripts: Transcript[], timeline: TimelineSegme
  */
 export function fallbackPlan(input: PlannerInput): EditPlan {
   const { type, description, analyses, maxDuration, allowSpeedUp } = input;
+
+  // 대본이 있고 영상에서 찾은 줄이 있으면 대본 순서대로 편집한다(AI 없이도).
+  const scripted = input.script?.some((m) => m.matched) ? scriptTimeline(input.script) : [];
+  if (input.script && scripted.length > 0) {
+    const capped = capToDuration(scripted, maxDuration);
+    const transcripts = analyses.flatMap((a) => (a.transcript ? [a.transcript] : []));
+    return EditPlan.parse({
+      version: 1 as const,
+      type,
+      description,
+      clips: analyses.map((a) => a.clip),
+      timeline: capped,
+      maxDuration,
+      captions: buildScriptCaptions(capped, input.script, transcripts),
+      template: DEFAULT_TEMPLATE[type],
+    });
+  }
 
   // 말 없이 긴 시연·사용 화면은 앞부분만 쓰지 않고 클립 전체에서 골고루 뽑고, 켜져 있으면 배속한다.
   // 토킹헤드는 말하는 영상이라 소리 없는 클립은 쓰지 않는다.
@@ -213,15 +245,7 @@ export function fallbackPlan(input: PlannerInput): EditPlan {
 
   // 상한을 넘으면 뒤를 자르지 않고 구간을 고르게 덜어 낸다(긴 영상도 처음부터 끝까지 쓰이게).
   const fitted = dropEvenly(timeline, maxDuration);
-  const capped: TimelineSegment[] = [];
-  let used = 0;
-  for (const seg of fitted) {
-    const room = maxDuration - used;
-    if (room < MIN_SEGMENT) break;
-    const len = segmentDuration(seg);
-    capped.push(len <= room ? seg : { ...seg, end: round(seg.start + room * (seg.speed ?? 1)) });
-    used += Math.min(len, room);
-  }
+  const capped = capToDuration(fitted, maxDuration);
 
   const transcripts = analyses.flatMap((a) => (a.transcript ? [a.transcript] : []));
   const plan = {

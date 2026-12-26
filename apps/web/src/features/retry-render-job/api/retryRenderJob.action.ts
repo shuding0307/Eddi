@@ -8,6 +8,7 @@ import {
   createJob,
   getRenderJob,
   saveReferences,
+  saveScript,
   startRenderJob,
   updateJob,
 } from '@/entities/render-job/server';
@@ -33,6 +34,9 @@ export async function retryRenderJobAction(jobId: string, form: FormData): Promi
     const v = form.get(key);
     return (typeof v === 'string' ? v.trim() : '').slice(0, max);
   };
+  const typedScript = form.get('script');
+  // 대본 칸은 현재 값이 채워진 채 오므로, 비우면 대본 없이 편집한다.
+  const script = typeof typedScript === 'string' ? typedScript.trim() : '';
   const typed = form.get('prompt');
   const prompt = (typeof typed === 'string' ? typed.trim() : '').slice(0, PROMPT_SAFETY_CAP);
 
@@ -56,11 +60,13 @@ export async function retryRenderJobAction(jobId: string, form: FormData): Promi
     autoRotate: source.autoRotate,
     captionPosition: source.captionPosition,
     captionFont: source.captionFont,
+    script: script || undefined,
     prompt: prompt || source.prompt,
     retryOf: source.id,
   });
 
   try {
+    if (script) await saveScript(job.id, script);
     const clipPaths = await copyClips(source.id, job.id);
     const referencePaths =
       uploaded.length > 0 ? await saveReferences(job.id, uploaded) : await copyReferences(source.id, job.id);

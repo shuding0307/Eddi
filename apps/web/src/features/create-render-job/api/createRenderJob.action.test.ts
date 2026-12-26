@@ -47,6 +47,7 @@ describe('createRenderJobAction', () => {
     form.set('captionFont', 'jua');
     form.set('cta', '구매 링크는 프로필에');
     form.set('hookText', '충전 끝판왕');
+    form.set('script', '안녕하세요 오늘은 보조배터리를 소개할게요.\n크기가 정말 작고 가벼워요.');
     form.append('clips', await file('talk-landscape.mp4'));
     form.append('clips', await file('demo-portrait.mp4'));
     form.append('references', new File([await readFile(join(FIXTURES, 'ref.png'))], '레퍼런스.png', { type: 'image/png' }));
@@ -65,8 +66,10 @@ describe('createRenderJobAction', () => {
       captionFont: 'jua',
       hookText: '충전 끝판왕',
       referenceNames: ['레퍼런스.png'],
+      script: '안녕하세요 오늘은 보조배터리를 소개할게요.\n크기가 정말 작고 가벼워요.',
     });
     expect(existsSync(join(jobDirOf(id), 'references', '01.png'))).toBe(true);
+    expect(await readFile(join(jobDirOf(id), 'script.txt'), 'utf8')).toContain('크기가 정말 작고');
     for (let i = 0; i < 120 && job?.status !== 'done' && job?.status !== 'failed'; i++) {
       await new Promise((r) => setTimeout(r, 1000));
       job = await getRenderJob(id);
@@ -80,6 +83,7 @@ describe('createRenderJobAction', () => {
     const { retryRenderJobAction } = await import('@/features/retry-render-job/api/retryRenderJob.action');
     const retryForm = new FormData();
     retryForm.set('hookText', '이거 모르면 손해');
+    retryForm.set('script', '새 대본 첫 줄입니다.\n둘째 줄입니다.');
     // 글자 수 제한이 없어야 하므로 예전 상한(500자)을 훌쩍 넘는 긴 요청도 그대로 저장된다.
     const longPrompt = `마지막 장면은 빼고 배터리 용량을 강조해 줘. ${'자세한 설명 '.repeat(500)}`;
     retryForm.set('prompt', longPrompt);
@@ -96,6 +100,7 @@ describe('createRenderJobAction', () => {
       clipNames: job?.clipNames,
       prompt: longPrompt.trim(),
       hookText: '이거 모르면 손해',
+      script: '새 대본 첫 줄입니다.\n둘째 줄입니다.',
       referenceNames: ['레퍼런스.png'], // 새로 올리지 않아서 이전 참고 이미지를 이어 쓴다
     });
     expect(existsSync(join(jobDirOf(newId), 'references', '01.png'))).toBe(true);

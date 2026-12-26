@@ -1,10 +1,11 @@
 import { isDemoClip } from "./demo.js";
 import { fallbackPlan } from "./fallback.js";
 import type { ClipAnalysis, PlannerInput, PlannerProvider } from "./providers.js";
+import { type ScriptMatch, scriptIssues } from "./script.js";
 import { EditPlan, segmentDuration } from "./schema.js";
 
 /** 스키마로는 못 잡는 유형별 규칙 위반. 재시도 때 모델에게 피드백으로 돌려준다. */
-export type IssueContext = { analyses: ClipAnalysis[]; allowSpeedUp?: boolean };
+export type IssueContext = { analyses: ClipAnalysis[]; allowSpeedUp?: boolean; script?: ScriptMatch[] };
 
 export function typeIssues(plan: EditPlan, ctx?: IssueContext): string[] {
   const issues: string[] = [];
@@ -12,8 +13,11 @@ export function typeIssues(plan: EditPlan, ctx?: IssueContext): string[] {
   if (plan.type === "reaction" && first && plan.timeline.length >= 2 && segmentDuration(first) > REACTION_HOOK_MAX) {
     issues.push(`reaction: 첫 구간은 ${REACTION_HOOK_MAX}초 이하의 훅이어야 한다 (지금 ${segmentDuration(first).toFixed(1)}초)`);
   }
-  issues.push(...coverageIssues(plan));
+  const scripted = Boolean(ctx?.script?.some((m) => m.matched));
+  // 대본이 정한 영상은 대본에 있는 말만 쓰므로 클립 전체에서 고르게 쓰라는 규칙을 적용하지 않는다.
+  if (!(scripted && plan.type === "talking-head")) issues.push(...coverageIssues(plan));
   if (ctx) issues.push(...demoSpeedIssues(plan, ctx));
+  if (ctx?.script && scripted) issues.push(...scriptIssues(plan, ctx.script));
   return issues;
 }
 
@@ -74,7 +78,11 @@ export async function planWithFallback(
       const raw = await planner.plan(errors.length > 0 ? { ...input, feedback: [...errors] } : input);
       const parsed = EditPlan.safeParse(raw);
       if (parsed.success) {
-        const issues = typeIssues(parsed.data, { analyses: input.analyses, allowSpeedUp: input.allowSpeedUp });
+        const issues = typeIssues(parsed.data, {
+          analyses: input.analyses,
+          allowSpeedUp: input.allowSpeedUp,
+          ...(input.script ? { script: input.script } : {}),
+        });
         if (issues.length === 0) return { plan: parsed.data, source: "planner", attempts: attempt, errors };
         errors.push(`attempt ${attempt}: ${issues.join("; ")}`);
         continue;

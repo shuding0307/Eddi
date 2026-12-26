@@ -99,4 +99,14 @@ describe('createRenderJobSchema', () => {
     expect(parse([image(), image(), image(), image(), image()]).success).toBe(false);
     expect(parse([video('x.mp4')]).success).toBe(false);
   });
+
+  it('대본은 선택이고 길이 제한이 없다', () => {
+    const base = { type: 'talking-head', description: '리뷰', durationSec: '30', clips: [video()] };
+    expect(readCreateRenderJobForm(form(base)).script).toBeUndefined();
+    expect(readCreateRenderJobForm(form({ ...base, script: '   ' })).script).toBeUndefined();
+    const long = '안녕하세요 오늘은 보조배터리를 소개할게요.\n'.repeat(500);
+    const parsed = createRenderJobSchema.safeParse(readCreateRenderJobForm(form({ ...base, script: long })));
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data.script).toBe(long.trim());
+  });
 });

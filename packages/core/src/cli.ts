@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { composeVideo } from "./compose.js";
@@ -24,6 +25,7 @@ const USAGE = `사용법:
   --hook   첫 장면 위에 띄울 후킹 문구 (없으면 AI 가 만든다)
   --style  자막 스타일 (${SubtitleStyle.options.join(" | ")})
   --font   자막 서체 (${CaptionFont.options.join(" | ")}, 기본 pretendard)
+  --script 대본 문장(줄바꿈 가능). --script-file 로 파일을 줄 수도 있다. 있으면 대본 순서·문장대로 편집한다
   --reference 참고 이미지(최대 4장, 여러 번 쓸 수 있음). 원하는 결과의 모습을 AI 에게 보여 준다
   --prompt 다시 편집할 때 AI 에게 하는 추가 요청 (예: "후킹 문구는 ... 로")
   --caption-position  자막 세로 위치 (${CaptionPosition.options.join(" | ")}, 기본 bottom)
@@ -64,6 +66,8 @@ async function main(argv: string[]): Promise<number> {
       font: { type: "string" },
       prompt: { type: "string" },
       reference: { type: "string", multiple: true },
+      script: { type: "string" },
+      "script-file": { type: "string" },
       choices: { type: "string" },
       duration: { type: "string" },
       speed: { type: "string" },
@@ -128,6 +132,10 @@ async function main(argv: string[]): Promise<number> {
     return fail("--speed 는 auto | off 중 하나여야 합니다.");
   }
 
+  const script = values["script-file"]
+    ? (await readFile(resolve(cwd, values["script-file"]), "utf8")).trim()
+    : values.script?.trim();
+
   const providers = createProviders();
   console.log(`AI: ${providers.label} / STT: ${providers.sttLabel}`);
   const planOpts = {
@@ -143,6 +151,7 @@ async function main(argv: string[]): Promise<number> {
     clipPaths: positionals.map((p) => resolve(cwd, p)),
     outPath,
     ...(values.prompt?.trim() ? { instructions: values.prompt.trim() } : {}),
+    ...(script ? { script } : {}),
     ...(values.reference?.length ? { references: values.reference.map((p) => resolve(cwd, p)) } : {}),
     template,
     onStep: (step: string) => console.log(`[${step}]`),

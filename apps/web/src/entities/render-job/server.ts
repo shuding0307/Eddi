@@ -11,8 +11,9 @@ export {
   listReferencePaths,
   readReview,
   saveReferences,
+  saveScript,
   updateJob,
 } from './api/jobStore.service';
-export { clipFile, jobDir, outputFile, referencesDir } from './api/paths';
+export { clipFile, jobDir, outputFile, referencesDir, scriptFile } from './api/paths';
 export { cancelRenderJob, confirmReview, rerenderJob, startRenderJob } from './api/runRenderJob.service';
 export { serveFile } from './api/serveFile';

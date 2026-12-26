@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { redirect } from 'next/navigation';
 
-import { createJob, jobDir, saveReferences, startRenderJob, updateJob } from '@/entities/render-job/server';
+import { createJob, jobDir, saveReferences, saveScript, startRenderJob, updateJob } from '@/entities/render-job/server';
 
 import { createRenderJobSchema, readCreateRenderJobForm } from '../model/createRenderJobSchema';
 
@@ -57,6 +57,7 @@ export async function createRenderJobAction(
   }
 
   const referencePaths = await saveReferences(job.id, references);
+  if (job.script) await saveScript(job.id, job.script);
 
   try {
     startRenderJob(job, paths, referencePaths);
