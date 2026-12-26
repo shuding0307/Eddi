@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 import type { RenderJob, ReviewState } from '../model/types';
-import { dataDir, jobDir, jobFile, referencesDir, reviewFile } from './paths';
+import { dataDir, jobDir, jobFile, referencesDir, reviewFile, scriptFile } from './paths';
 
 const clipsDir = (id: string) => join(jobDir(id), 'clips');
 
@@ -28,6 +28,7 @@ export async function createJob(
     | 'captionPosition'
     | 'captionFont'
     | 'prompt'
+    | 'script'
     | 'retryOf'
   >,
 ): Promise<RenderJob> {
@@ -137,4 +138,10 @@ export async function saveReferences(jobId: string, files: File[]): Promise<stri
     paths.push(path);
   }
   return paths;
+}
+
+/** 대본을 작업 폴더에 파일로 저장한다. 길이 제한이 없어 명령줄 인자 대신 파일로 CLI 에 넘기기 위해서다. */
+export async function saveScript(jobId: string, script: string): Promise<void> {
+  await mkdir(jobDir(jobId), { recursive: true });
+  await writeFile(scriptFile(jobId), script);
 }

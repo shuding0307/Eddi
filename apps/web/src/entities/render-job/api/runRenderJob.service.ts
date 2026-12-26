@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline';
 import { parseCliLine } from '../model/parseCliOutput';
 import type { RenderJob } from '../model/types';
 import { readJob, updateJob } from './jobStore.service';
-import { outputFile, repoRoot } from './paths';
+import { outputFile, repoRoot, scriptFile } from './paths';
 
 /**
  * `packages/core` 의 CLI 를 자식 프로세스로 돌려 작업을 처리한다. 기다리지 않고 바로 돌아온다.
@@ -115,6 +115,7 @@ export function startRenderJob(job: RenderJob, clipPaths: string[], referencePat
   if (job.cta) args.push('--cta', job.cta);
   if (job.hookText) args.push('--hook', job.hookText);
   if (job.prompt) args.push('--prompt', job.prompt);
+  if (job.script) args.push('--script-file', scriptFile(job.id));
   for (const path of referencePaths) args.push('--reference', path);
   args.push(...clipPaths);
 

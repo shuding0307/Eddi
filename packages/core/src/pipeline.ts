@@ -13,6 +13,7 @@ import type {
   SttProvider,
   Transcript,
 } from "./providers.js";
+import { alignScript, splitScript } from "./script.js";
 import { prepareReferences } from "./references.js";
 import { type RetakeGroup, applyRetakeChoices, detectRetakes } from "./retakes.js";
 import { EditPlan, MAX_DURATION_SEC, type Template, type VideoType } from "./schema.js";
@@ -45,6 +46,8 @@ export type PlanStageOptions = {
   allowSpeedUp?: boolean;
   /** 가로로 찍힌 클립의 화면이 옆으로 누웠는지 AI 로 확인해 세운다. 기본 켬. */
   autoRotate?: boolean;
+  /** 사용자가 준 대본. 있으면 영상 속 말과 맞춰 보고 대본 순서·문장대로 편집한다. */
+  script?: string;
   /** 참고 이미지 파일 경로(최대 4장). 줄여서 AI 편집 계획에만 보여 준다. */
   references?: string[];
   /** 다시 편집할 때 사용자가 적은 추가 요청. AI 편집 계획에만 반영된다. */
@@ -103,6 +106,7 @@ export async function planStage(opts: PlanStageOptions): Promise<PlanStageResult
     autoRotate = true,
     instructions,
     references: referencePaths = [],
+    script,
     template,
     onStep = () => {},
     onInfo = () => {},
@@ -110,6 +114,9 @@ export async function planStage(opts: PlanStageOptions): Promise<PlanStageResult
   if (clipPaths.length === 0) throw new Error("at least one clip is required");
 
   await mkdir(dirname(outPath), { recursive: true });
+
+  // 음성 인식에 설명과 대본 앞부분을 힌트로 줘 제품명·고유명사를 더 잘 알아듣게 한다(whisper 프롬프트는 짧아야 한다).
+  const sttHint = [description, script].filter(Boolean).join(" ").replace(/\s+/g, " ").slice(0, 300);
 
   onStep("analyze");
   const analyses: ClipAnalysis[] = [];
@@ -128,13 +135,28 @@ export async function planStage(opts: PlanStageOptions): Promise<PlanStageResult
       }
     }
     const silence = await detectSilence(clip);
-    const raw = clip.hasAudio ? await stt.transcribe({ clip, hint: description }) : undefined;
+    const raw = clip.hasAudio ? await stt.transcribe({ clip, hint: sttHint }) : undefined;
     const transcript = raw && dropSilentWords(raw, clip, silence);
     const frames = needsFrames(type, transcript) ? await describer.describe(clip, description) : undefined;
     analyses.push({ clip, silence, transcript, frames });
   }
 
   const references = await prepareReferences(referencePaths);
+
+  // 대본이 있으면 영상 속 말과 줄마다 맞춰 본다.
+  const transcriptsAll = analyses.flatMap((a) => (a.transcript ? [a.transcript] : []));
+  const scriptLines = script ? splitScript(script) : [];
+  const scriptMatches =
+    scriptLines.length > 0
+      ? alignScript(scriptLines, transcriptsAll, new Map(analyses.map((a) => [a.clip.id, a.clip.duration])))
+      : [];
+  if (scriptMatches.length > 0) {
+    const found = scriptMatches.filter((m) => m.matched).length;
+    onInfo(`대본 ${scriptMatches.length}줄 중 ${found}줄을 영상에서 찾았어요`);
+    for (const m of scriptMatches.filter((m) => !m.matched).slice(0, 3)) {
+      onInfo(`영상에서 찾지 못한 대본: "${m.text}"`);
+    }
+  }
 
   onStep("plan");
   const result = await planWithFallback(planner, {
@@ -145,6 +167,7 @@ export async function planStage(opts: PlanStageOptions): Promise<PlanStageResult
     allowSpeedUp,
     ...(instructions ? { instructions } : {}),
     ...(references.length > 0 ? { references } : {}),
+    ...(scriptMatches.length > 0 ? { script: scriptMatches } : {}),
   });
   if (instructions && result.source === "fallback") {
     onInfo("추가 요청은 AI 편집 계획에서만 반영돼요. 이번에는 기본 규칙으로 편집해서 반영되지 않았어요");
@@ -160,7 +183,9 @@ export async function planStage(opts: PlanStageOptions): Promise<PlanStageResult
   // 같은 말을 여러 번 한 곳은 기본 선택(마지막 테이크)을 적용해 두고, 사람이 바꿀 수 있게 남긴다.
   const transcripts = analyses.flatMap((a) => (a.transcript ? [a.transcript] : []));
   const durations = new Map(analyses.map((a) => [a.clip.id, a.clip.duration]));
-  const groups = type === "talking-head" ? detectRetakes(transcripts, durations) : [];
+  // 대본이 정한 영상은 줄마다 테이크를 이미 골랐으므로 반복 테이크 검토를 하지 않는다.
+  const scripted = scriptMatches.some((m) => m.matched);
+  const groups = type === "talking-head" && !scripted ? detectRetakes(transcripts, durations) : [];
   if (groups.length > 0) {
     plan = applyRetakeChoices(plan, groups, {}, transcripts);
     onInfo(`같은 말을 반복한 곳이 ${groups.length}군데 있어요. 어느 테이크를 쓸지 확인해 주세요`);

@@ -87,6 +87,18 @@ export function CreateRenderJobForm() {
         />
       </Field>
 
+      <Field
+        label="대본 (선택)"
+        hint="말하는 영상이라면 대본을 붙여 넣어 주세요. 영상 속 말과 맞춰 보고 대본 순서·문장대로 편집하고, 대본에 없는 말과 NG 는 빼요. 길이 제한은 없어요."
+      >
+        <textarea
+          name="script"
+          rows={6}
+          placeholder={'안녕하세요 오늘은 보조배터리를 소개할게요.\n크기가 정말 작고 가벼워요.\n충전 속도도 아주 빠릅니다.'}
+          className={inputClass}
+        />
+      </Field>
+
       <Field label="4. 영상 길이" hint="이 길이 안에서 편집해요. 재료가 부족하면 더 짧게 나올 수 있어요." error={errors.durationSec}>
         <div className="flex flex-wrap gap-2">
           {DURATION_OPTIONS.map((sec) => (

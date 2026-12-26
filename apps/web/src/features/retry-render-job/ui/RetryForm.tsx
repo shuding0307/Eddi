@@ -15,6 +15,8 @@ interface Props {
   initialHook?: string;
   /** 지금 쓰는 참고 이미지 장수. 새로 올리지 않으면 그대로 이어 쓴다. */
   referenceCount?: number;
+  /** 지금 쓰는 대본. 칸에 미리 채워 둔다. */
+  initialScript?: string;
 }
 
 function SubmitButton() {
@@ -27,7 +29,7 @@ function SubmitButton() {
 }
 
 /** 같은 클립·설정으로 다시 편집한다. AI 에게 바라는 점을 적으면 이번 편집에 반영된다. */
-export function RetryForm({ jobId, initialPrompt, initialHook, referenceCount = 0 }: Props) {
+export function RetryForm({ jobId, initialPrompt, initialHook, referenceCount = 0, initialScript }: Props) {
   return (
     <form action={retryRenderJobAction.bind(null, jobId)} className="flex flex-col gap-3">
       <label className="flex flex-col gap-1 text-sm">
@@ -37,6 +39,16 @@ export function RetryForm({ jobId, initialPrompt, initialHook, referenceCount = 
           maxLength={MAX_HOOK_LENGTH}
           defaultValue={initialHook}
           placeholder="비워 두면 AI 가 만들어요"
+          className="w-full rounded-lg border border-ink/20 bg-white px-3 py-2 text-sm outline-none focus:border-ink"
+        />
+      </label>
+      <label className="flex flex-col gap-1 text-sm">
+        <span className="font-semibold">대본</span>
+        <textarea
+          name="script"
+          rows={5}
+          defaultValue={initialScript}
+          placeholder="붙여 넣으면 영상 속 말과 맞춰 대본 순서·문장대로 편집해요. 비우면 대본 없이 편집해요."
           className="w-full rounded-lg border border-ink/20 bg-white px-3 py-2 text-sm outline-none focus:border-ink"
         />
       </label>
