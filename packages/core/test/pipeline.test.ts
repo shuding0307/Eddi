@@ -164,4 +164,20 @@ describe.skipIf(process.platform !== "darwin")("runPipeline (mock providers)", (
     expect(plan.template.hookText).toBe("이거 모르면 손해");
     expect((await readPlan(out)).template.hookText).toBe("이거 모르면 손해");
   }, 120_000);
+
+  it("말이 거의 없는 클립은 화면 설명을 받고, 반응형은 말이 있어도 받는다", async () => {
+    const { needsFrames } = await import("../src/pipeline.js");
+    const t = (n: number) => ({
+      clipId: "c",
+      language: "ko",
+      text: "",
+      words: Array.from({ length: n }, (_, i) => ({ text: "말", start: i, end: i + 0.5 })),
+    });
+    // 소리 없는 클립에 whisper 가 지어낸 한 마디("부탁드려요")는 말로 치지 않는다.
+    expect(needsFrames("talking-head", t(1))).toBe(true);
+    expect(needsFrames("talking-head", undefined)).toBe(true);
+    expect(needsFrames("talking-head", t(12))).toBe(false);
+    expect(needsFrames("product-demo", t(12))).toBe(false);
+    expect(needsFrames("reaction", t(12))).toBe(true);
+  });
 });
