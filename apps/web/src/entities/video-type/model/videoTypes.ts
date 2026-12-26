@@ -18,7 +18,7 @@ export const VIDEO_TYPE_INFO: Record<VideoType, VideoTypeInfo> = {
   reaction: {
     id: 'reaction',
     label: '반응형',
-    summary: '얼굴 반응과 사용 장면을 섞은 영상. 가장 인상적인 반응 장면을 잘라 맨 앞에 훅으로 넣어요.',
+    summary: '얼굴 반응과 사용 장면을 섞은 영상. 가장 인상적인 반응 장면을 잘라 맨 앞에 훅으로 넣고, 말 없는 긴 사용 장면은 골고루 뽑아 배속해요.',
     clipHint: '얼굴 반응 클립과 사용 장면 클립을 함께 올려 주세요.',
   },
   'product-demo': {

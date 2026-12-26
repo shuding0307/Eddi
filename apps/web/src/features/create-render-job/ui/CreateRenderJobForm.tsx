@@ -153,13 +153,13 @@ export function CreateRenderJobForm() {
             </span>
           </span>
         </label>
-        {type === 'product-demo' && (
+        {(type === 'product-demo' || type === 'reaction') && (
           <label className="flex items-start gap-3 text-sm">
             <input type="checkbox" name="speedUp" defaultChecked className="mt-0.5 size-4 accent-ink" />
             <span>
               말 없는 시연 장면은 배속으로 빠르게
               <span className="block text-xs text-ink/60">
-                조립·사용 과정처럼 말이 없는 장면을 빠르게 보여 줘서 더 많은 장면을 담아요.
+                조립·사용 과정처럼 말이 없는 긴 장면은 클립 전체에서 골고루 뽑아 빠르게 보여 줘요.
               </span>
             </span>
           </label>

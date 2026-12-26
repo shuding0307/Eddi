@@ -45,11 +45,12 @@ describe('createRenderJobSchema', () => {
     expect(parse('47').success).toBe(false);
   });
 
-  it('체크박스: 배속은 제품 시연에서만 켜지고 자동 회전은 체크했을 때만 켜진다', () => {
+  it('체크박스: 배속은 제품 시연·반응형에서만 켜지고 자동 회전은 체크했을 때만 켜진다', () => {
     const read = (type: string, extra: Record<string, string>) =>
       readCreateRenderJobForm(form({ type, description: 'x', durationSec: '30', clips: [video()], ...extra }));
     expect(read('product-demo', { speedUp: 'on' }).speedUp).toBe(true);
-    expect(read('reaction', { speedUp: 'on' }).speedUp).toBe(false);
+    expect(read('reaction', { speedUp: 'on' }).speedUp).toBe(true);
+    expect(read('talking-head', { speedUp: 'on' }).speedUp).toBe(false);
     expect(read('product-demo', {}).speedUp).toBe(false);
     expect(read('talking-head', { autoRotate: 'on' }).autoRotate).toBe(true);
     expect(read('talking-head', {}).autoRotate).toBe(false);

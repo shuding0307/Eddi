@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { invertRanges } from "../analyze.js";
+import { isDemoClip } from "../demo.js";
 import { buildCaptions, defaultTemplate } from "../fallback.js";
 import type { ClipAnalysis, PlannerInput, PlannerProvider, Transcript } from "../providers.js";
 import { type Caption, MAX_SPEED, SubtitleStyle, type VideoType } from "../schema.js";
@@ -41,7 +42,7 @@ export function plannerJsonSchema(): { [key: string]: unknown } {
 
 const TYPE_RULES: Record<VideoType, string> = {
   "talking-head":
-    "토킹헤드: 한 사람이 카메라에 말하는 영상이다. 무음, 군더더기(음/어), NG 테이크를 빼고 말의 순서를 유지한다. 설명이 순서를 바꾸라고 하지 않으면 클립 순서를 바꾸지 않는다. 훅 구간은 따로 만들지 않는다.",
+    "토킹헤드: 한 사람이 카메라에 말하는 영상이다. 무음, 군더더기(음/어), NG 테이크를 빼고 말의 순서를 유지하되, 영상이 길어 maxDuration 을 넘으면 앞쪽만 쓰지 말고 전체 흐름이 담기도록 핵심 문장을 고른다. 설명이 순서를 바꾸라고 하지 않으면 클립 순서를 바꾸지 않는다. 훅 구간은 따로 만들지 않는다.",
   reaction:
     "반응형: 얼굴 클립(반응)과 사용 클립(제품 사용 장면)으로 이루어진다. timeline 의 첫 구간은 반드시 훅이어야 한다: 얼굴 클립에서 가장 인상적인 반응 장면을 3~4초(5초 이하)로 잘라 맨 앞에 둔다. 훅은 영상 뒤쪽의 장면을 가져와도 되고, 문장 중간에서 끊기지 않게 한다. 이어서 사용 클립을 보여 준 뒤 나머지 반응을 붙인다.",
   "product-demo":
@@ -59,8 +60,9 @@ export function buildSystemPrompt(type: VideoType, allowSpeedUp = false): string
     "- 모든 구간은 0 <= start < end <= 클립 길이 이다.",
     "- 길이: 출력 길이는 구간마다 (end - start) / speed 이고, 그 합은 maxDuration(사용자가 정한 영상 길이)을 절대 넘으면 안 된다. 재료가 충분하면 maxDuration 의 90~100% 에 가깝게 채우고, 부족하면 억지로 채우지 않는다.",
     allowSpeedUp
-      ? "- speed: 말하는 구간은 항상 1. 말이 없는 시연 장면(조립, 사용, 충전 과정 등)은 1.5~3 으로 빠르게 보여 줘서 더 많은 장면을 담는다. 최대 4."
+      ? "- speed: 말하는 구간은 항상 1. likelyDemo 가 true 인 클립은 유형과 상관없이 말 없는 시연 화면이다. 말이 없는 시연 장면(조립, 사용, 충전 과정 등)은 1.5~3 으로 빠르게 보여 줘서 더 많은 장면을 담는다. 최대 4."
       : "- speed 는 항상 1 로 한다.",
+    "- 클립이 길어도 앞부분만 쓰고 끝내지 말고, 모든 클립을 처음·중간·끝에서 골고루 뽑아 시간 순서로 잇는다. 길이가 20초 넘는 클립은 마지막으로 쓰는 구간의 끝이 원본의 60% 지점을 넘어야 한다. 말하는 클립은 전체에서 핵심 문장을 골라 문장 경계에서 자른다.",
     "- 가능하면 speechRanges(말하는 구간) 안에서 자르고, 구간 경계는 transcript 문장 경계에 맞춘다. 문장 중간에서 끊지 않는다.",
     "- 같은 내용을 반복한 NG 테이크는 마지막(가장 잘 말한) 테이크만 쓴다.",
     "- corrections: transcript 단어 중 영상 설명에 나온 제품명·고유명사·외래어와 다르게 인식된 것을 { from, to } 로 고친다. from 은 transcript 에 나온 단어 그대로여야 한다. 확실하지 않으면 고치지 않는다.",
@@ -101,6 +103,8 @@ function describeClip(a: ClipAnalysis) {
       end: round(r.end),
     })),
     transcript: a.transcript ? transcriptLines(a.transcript) : [],
+    /** 말 없이 오래 이어지는 시연·사용 화면이면 true. 앞부분만 쓰지 말고 골고루 뽑고 배속한다. */
+    likelyDemo: isDemoClip(a),
     visual: a.frames?.summary,
   };
 }

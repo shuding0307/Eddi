@@ -1,15 +1,19 @@
+import { isDemoClip } from "./demo.js";
 import { fallbackPlan } from "./fallback.js";
-import type { PlannerInput, PlannerProvider } from "./providers.js";
+import type { ClipAnalysis, PlannerInput, PlannerProvider } from "./providers.js";
 import { EditPlan, segmentDuration } from "./schema.js";
 
 /** 스키마로는 못 잡는 유형별 규칙 위반. 재시도 때 모델에게 피드백으로 돌려준다. */
-export function typeIssues(plan: EditPlan): string[] {
+export type IssueContext = { analyses: ClipAnalysis[]; allowSpeedUp?: boolean };
+
+export function typeIssues(plan: EditPlan, ctx?: IssueContext): string[] {
   const issues: string[] = [];
   const first = plan.timeline[0];
   if (plan.type === "reaction" && first && plan.timeline.length >= 2 && segmentDuration(first) > REACTION_HOOK_MAX) {
     issues.push(`reaction: 첫 구간은 ${REACTION_HOOK_MAX}초 이하의 훅이어야 한다 (지금 ${segmentDuration(first).toFixed(1)}초)`);
   }
-  if (plan.type === "product-demo") issues.push(...demoCoverageIssues(plan));
+  issues.push(...coverageIssues(plan));
+  if (ctx) issues.push(...demoSpeedIssues(plan, ctx));
   return issues;
 }
 
@@ -18,8 +22,21 @@ const REACTION_HOOK_MAX = 5;
 const DEMO_MIN_REACH = 0.6;
 const DEMO_LONG_CLIP = 20;
 
-/** 제품 시연: 긴 클립의 앞부분만 쓰고 끝내지 않았는지 확인한다. */
-function demoCoverageIssues(plan: EditPlan): string[] {
+/** 말 없이 긴 시연·사용 화면을 배속이 켜져 있는데 1배속으로만 썼는지 확인한다. */
+function demoSpeedIssues(plan: EditPlan, ctx: IssueContext): string[] {
+  if (!ctx.allowSpeedUp) return [];
+  const issues: string[] = [];
+  for (const a of ctx.analyses.filter(isDemoClip)) {
+    const used = plan.timeline.filter((s) => s.clipId === a.clip.id);
+    if (used.length > 0 && used.every((s) => (s.speed ?? 1) === 1)) {
+      issues.push(`${a.clip.id}: 말 없는 시연 화면은 1.5~3배속(speed)으로 빠르게 보여 줘라`);
+    }
+  }
+  return issues;
+}
+
+/** 유형과 상관없이: 긴 클립의 앞부분만 쓰고 끝내지 않았는지 확인한다. */
+function coverageIssues(plan: EditPlan): string[] {
   const issues: string[] = [];
   for (const clip of plan.clips) {
     const used = plan.timeline.filter((s) => s.clipId === clip.id);
@@ -27,7 +44,7 @@ function demoCoverageIssues(plan: EditPlan): string[] {
     const reach = Math.max(...used.map((s) => s.end)) / clip.duration;
     if (reach < DEMO_MIN_REACH) {
       issues.push(
-        `product-demo: ${clip.id}(${clip.duration.toFixed(0)}초)는 앞부분(${(reach * 100).toFixed(0)}% 지점까지)만 쓰였다. 클립 전체에서 장면을 골고루 뽑아라`,
+        `${clip.id}(${clip.duration.toFixed(0)}초)는 앞부분(${(reach * 100).toFixed(0)}% 지점까지)만 쓰였다. 클립 전체에서 장면을 골고루 뽑아라`,
       );
     }
   }
@@ -57,7 +74,7 @@ export async function planWithFallback(
       const raw = await planner.plan(errors.length > 0 ? { ...input, feedback: [...errors] } : input);
       const parsed = EditPlan.safeParse(raw);
       if (parsed.success) {
-        const issues = typeIssues(parsed.data);
+        const issues = typeIssues(parsed.data, { analyses: input.analyses, allowSpeedUp: input.allowSpeedUp });
         if (issues.length === 0) return { plan: parsed.data, source: "planner", attempts: attempt, errors };
         errors.push(`attempt ${attempt}: ${issues.join("; ")}`);
         continue;
