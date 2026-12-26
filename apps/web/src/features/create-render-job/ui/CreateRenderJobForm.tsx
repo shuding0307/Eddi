@@ -16,6 +16,8 @@ import {
   DURATION_OPTIONS,
   MAX_DESCRIPTION_LENGTH,
   MAX_HOOK_LENGTH,
+  MAX_REFERENCES,
+  MAX_REFERENCE_MB,
 } from '@/shared/config';
 import { Button, Field } from '@/shared/ui';
 
@@ -171,6 +173,20 @@ export function CreateRenderJobForm() {
         hint="영상 첫 장면 위에 크게 띄워요. 비워 두면 AI 가 영상 내용으로 만들어요."
       >
         <input name="hookText" maxLength={MAX_HOOK_LENGTH} placeholder="예) 이거 모르면 손해" className={inputClass} />
+      </Field>
+
+      <Field
+        label="참고 이미지 (선택)"
+        hint={`원하는 결과의 모습을 보여 주는 이미지(예: 비슷한 영상의 캡처)를 올리면 AI 가 장면 구성과 자막 스타일을 참고해요. 최대 ${MAX_REFERENCES}장, 장당 ${MAX_REFERENCE_MB}MB.`}
+        error={errors.references}
+      >
+        <input
+          type="file"
+          name="references"
+          accept="image/*"
+          multiple
+          className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-ink file:px-4 file:py-2 file:text-sm file:font-semibold file:text-paper"
+        />
       </Field>
 
       <div className="grid gap-4 sm:grid-cols-2">

@@ -35,7 +35,7 @@ describe('createRenderJobAction', () => {
 
   it.skipIf(!hasFixtures)('클립을 올리면 작업이 생기고 편집이 끝나 mp4 가 만들어진다', async () => {
     const { createRenderJobAction } = await import('./createRenderJob.action');
-    const { getRenderJob, outputFile } = await import('@/entities/render-job/server');
+    const { getRenderJob, jobDir: jobDirOf, outputFile } = await import('@/entities/render-job/server');
 
     const form = new FormData();
     form.set('type', 'product-demo');
@@ -49,6 +49,7 @@ describe('createRenderJobAction', () => {
     form.set('hookText', '충전 끝판왕');
     form.append('clips', await file('talk-landscape.mp4'));
     form.append('clips', await file('demo-portrait.mp4'));
+    form.append('references', new File([await readFile(join(FIXTURES, 'ref.png'))], '레퍼런스.png', { type: 'image/png' }));
 
     const redirected = await createRenderJobAction({}, form).catch((e: Error) => e.message);
     expect(redirected).toMatch(/^REDIRECT:\/jobs\/[0-9a-f-]{36}$/);
@@ -63,7 +64,9 @@ describe('createRenderJobAction', () => {
       captionPosition: 'top',
       captionFont: 'jua',
       hookText: '충전 끝판왕',
+      referenceNames: ['레퍼런스.png'],
     });
+    expect(existsSync(join(jobDirOf(id), 'references', '01.png'))).toBe(true);
     for (let i = 0; i < 120 && job?.status !== 'done' && job?.status !== 'failed'; i++) {
       await new Promise((r) => setTimeout(r, 1000));
       job = await getRenderJob(id);
@@ -91,7 +94,9 @@ describe('createRenderJobAction', () => {
       clipNames: job?.clipNames,
       prompt: "후킹 문구는 '충전 끝판왕'으로",
       hookText: '이거 모르면 손해',
+      referenceNames: ['레퍼런스.png'], // 새로 올리지 않아서 이전 참고 이미지를 이어 쓴다
     });
+    expect(existsSync(join(jobDirOf(newId), 'references', '01.png'))).toBe(true);
     for (let i = 0; i < 120 && again?.status !== 'done' && again?.status !== 'failed'; i++) {
       await new Promise((r) => setTimeout(r, 1000));
       again = await getRenderJob(newId);

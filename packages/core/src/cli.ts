@@ -24,6 +24,7 @@ const USAGE = `사용법:
   --hook   첫 장면 위에 띄울 후킹 문구 (없으면 AI 가 만든다)
   --style  자막 스타일 (${SubtitleStyle.options.join(" | ")})
   --font   자막 서체 (${CaptionFont.options.join(" | ")}, 기본 pretendard)
+  --reference 참고 이미지(최대 4장, 여러 번 쓸 수 있음). 원하는 결과의 모습을 AI 에게 보여 준다
   --prompt 다시 편집할 때 AI 에게 하는 추가 요청 (예: "후킹 문구는 ... 로")
   --caption-position  자막 세로 위치 (${CaptionPosition.options.join(" | ")}, 기본 bottom)
   --duration 영상 길이 상한(초, 5~${MAX_DURATION_SEC}, 기본 ${MAX_DURATION_SEC})
@@ -62,6 +63,7 @@ async function main(argv: string[]): Promise<number> {
       "caption-position": { type: "string" },
       font: { type: "string" },
       prompt: { type: "string" },
+      reference: { type: "string", multiple: true },
       choices: { type: "string" },
       duration: { type: "string" },
       speed: { type: "string" },
@@ -141,6 +143,7 @@ async function main(argv: string[]): Promise<number> {
     clipPaths: positionals.map((p) => resolve(cwd, p)),
     outPath,
     ...(values.prompt?.trim() ? { instructions: values.prompt.trim() } : {}),
+    ...(values.reference?.length ? { references: values.reference.map((p) => resolve(cwd, p)) } : {}),
     template,
     onStep: (step: string) => console.log(`[${step}]`),
     onInfo: (message: string) => console.log(`참고: ${message}`),

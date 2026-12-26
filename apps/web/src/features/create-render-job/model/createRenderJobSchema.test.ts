@@ -87,4 +87,16 @@ describe('createRenderJobSchema', () => {
     expect(parse('이거 모르면 손해').success).toBe(true);
     expect(parse('가'.repeat(31)).success).toBe(false);
   });
+
+  it('참고 이미지는 선택이고 이미지 파일만, 4장까지', () => {
+    const base = { type: 'reaction', description: '리뷰', durationSec: '30', clips: [video()] };
+    const image = (name = 'a.png') => new File(['x'], name, { type: 'image/png' });
+    const parse = (references: File[]) =>
+      createRenderJobSchema.safeParse(readCreateRenderJobForm(form({ ...base, references })));
+    expect(readCreateRenderJobForm(form(base)).references).toEqual([]);
+    expect(parse([image()]).success).toBe(true);
+    expect(parse([image(), image('b.png'), image('c.png'), image('d.png')]).success).toBe(true);
+    expect(parse([image(), image(), image(), image(), image()]).success).toBe(false);
+    expect(parse([video('x.mp4')]).success).toBe(false);
+  });
 });

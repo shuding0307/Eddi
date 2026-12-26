@@ -100,7 +100,7 @@ function render(job: RenderJob): Promise<unknown> {
 }
 
 /** 분석 → 컷 편집 계획. 반복 테이크가 있으면 검토를 기다리고, 없으면 이어서 렌더한다. */
-export function startRenderJob(job: RenderJob, clipPaths: string[]): void {
+export function startRenderJob(job: RenderJob, clipPaths: string[], referencePaths: string[] = []): void {
   const args = [
     '--type', job.type,
     '--desc', job.description,
@@ -115,6 +115,7 @@ export function startRenderJob(job: RenderJob, clipPaths: string[]): void {
   if (job.cta) args.push('--cta', job.cta);
   if (job.hookText) args.push('--hook', job.hookText);
   if (job.prompt) args.push('--prompt', job.prompt);
+  for (const path of referencePaths) args.push('--reference', path);
   args.push(...clipPaths);
 
   void enqueue(job.id, () => patch(job.id, { status: 'running' }));

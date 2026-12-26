@@ -13,6 +13,7 @@ import type {
   SttProvider,
   Transcript,
 } from "./providers.js";
+import { prepareReferences } from "./references.js";
 import { type RetakeGroup, applyRetakeChoices, detectRetakes } from "./retakes.js";
 import { EditPlan, MAX_DURATION_SEC, type Template, type VideoType } from "./schema.js";
 import { dropSilentWords } from "./transcript.js";
@@ -44,6 +45,8 @@ export type PlanStageOptions = {
   allowSpeedUp?: boolean;
   /** 가로로 찍힌 클립의 화면이 옆으로 누웠는지 AI 로 확인해 세운다. 기본 켬. */
   autoRotate?: boolean;
+  /** 참고 이미지 파일 경로(최대 4장). 줄여서 AI 편집 계획에만 보여 준다. */
+  references?: string[];
   /** 다시 편집할 때 사용자가 적은 추가 요청. AI 편집 계획에만 반영된다. */
   instructions?: string;
   /** 사용자가 입력한 템플릿 값(제품명, CTA, 자막 스타일 등). 계획의 기본값보다 우선한다. */
@@ -99,6 +102,7 @@ export async function planStage(opts: PlanStageOptions): Promise<PlanStageResult
     allowSpeedUp = true,
     autoRotate = true,
     instructions,
+    references: referencePaths = [],
     template,
     onStep = () => {},
     onInfo = () => {},
@@ -130,6 +134,8 @@ export async function planStage(opts: PlanStageOptions): Promise<PlanStageResult
     analyses.push({ clip, silence, transcript, frames });
   }
 
+  const references = await prepareReferences(referencePaths);
+
   onStep("plan");
   const result = await planWithFallback(planner, {
     type,
@@ -138,9 +144,13 @@ export async function planStage(opts: PlanStageOptions): Promise<PlanStageResult
     maxDuration: Math.min(maxDuration, MAX_DURATION_SEC),
     allowSpeedUp,
     ...(instructions ? { instructions } : {}),
+    ...(references.length > 0 ? { references } : {}),
   });
   if (instructions && result.source === "fallback") {
     onInfo("추가 요청은 AI 편집 계획에서만 반영돼요. 이번에는 기본 규칙으로 편집해서 반영되지 않았어요");
+  }
+  if (references.length > 0 && result.source === "fallback") {
+    onInfo("참고 이미지는 AI 편집 계획에서만 반영돼요. 이번에는 기본 규칙으로 편집해서 반영되지 않았어요");
   }
 
   let plan = template

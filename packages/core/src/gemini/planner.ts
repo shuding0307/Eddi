@@ -14,7 +14,15 @@ export class GeminiPlanner implements PlannerProvider {
 
   async plan(input: PlannerInput): Promise<unknown> {
     const text = await callGemini(this.opts, "plan", {
-      contents: [{ role: "user", parts: [{ text: buildUserPrompt(input) }] }],
+      contents: [
+        {
+          role: "user",
+          parts: [
+            ...(input.references ?? []).map((r) => ({ inlineData: { mimeType: r.mimeType, data: r.data } })),
+            { text: buildUserPrompt(input) },
+          ],
+        },
+      ],
       config: {
         systemInstruction: buildSystemPrompt(input.type, input.allowSpeedUp),
         maxOutputTokens: 16000,

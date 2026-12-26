@@ -4,12 +4,14 @@ import { redirect } from 'next/navigation';
 
 import {
   copyClips,
+  copyReferences,
   createJob,
   getRenderJob,
+  saveReferences,
   startRenderJob,
   updateJob,
 } from '@/entities/render-job/server';
-import { MAX_HOOK_LENGTH, MAX_PROMPT_LENGTH } from '@/shared/config';
+import { MAX_HOOK_LENGTH, MAX_PROMPT_LENGTH, MAX_REFERENCES, MAX_REFERENCE_MB } from '@/shared/config';
 
 /**
  * 끝났거나 실패·취소된 작업을 같은 클립·설정으로 새 작업으로 다시 편집한다.
@@ -29,6 +31,12 @@ export async function retryRenderJobAction(jobId: string, form: FormData): Promi
   const typed = form.get('prompt');
   const prompt = (typeof typed === 'string' ? typed.trim() : '').slice(0, MAX_PROMPT_LENGTH);
 
+  // 새 이미지를 올렸으면 그것으로 바꾸고, 올리지 않았으면 이전 참고 이미지를 이어 쓴다.
+  const uploaded = form
+    .getAll('references')
+    .filter((f): f is File => f instanceof File && f.size > 0 && f.type.startsWith('image/') && f.size <= MAX_REFERENCE_MB * 1024 * 1024)
+    .slice(0, MAX_REFERENCES);
+
   const job = await createJob({
     type: source.type,
     description: source.description,
@@ -37,6 +45,7 @@ export async function retryRenderJobAction(jobId: string, form: FormData): Promi
     // 후킹 문구 칸은 현재 값이 채워진 채 오므로, 비우면 AI 가 다시 만든다.
     hookText: text('hookText', MAX_HOOK_LENGTH) || undefined,
     clipNames: source.clipNames,
+    referenceNames: uploaded.length > 0 ? uploaded.map((f) => f.name) : source.referenceNames,
     durationSec: source.durationSec,
     speedUp: source.speedUp,
     autoRotate: source.autoRotate,
@@ -47,7 +56,10 @@ export async function retryRenderJobAction(jobId: string, form: FormData): Promi
   });
 
   try {
-    startRenderJob(job, await copyClips(source.id, job.id));
+    const clipPaths = await copyClips(source.id, job.id);
+    const referencePaths =
+      uploaded.length > 0 ? await saveReferences(job.id, uploaded) : await copyReferences(source.id, job.id);
+    startRenderJob(job, clipPaths, referencePaths);
   } catch (err) {
     await updateJob(job.id, { status: 'failed', error: err instanceof Error ? err.message : String(err) });
   }

@@ -16,3 +16,4 @@ export const jobFile = (id: string) => join(jobDir(id), 'job.json');
 export const outputFile = (id: string) => join(jobDir(id), 'out.mp4');
 export const reviewFile = (id: string) => join(jobDir(id), 'out.review.json');
 export const clipFile = (id: string, name: string) => join(jobDir(id), 'clips', name);
+export const referencesDir = (id: string) => join(jobDir(id), 'references');
