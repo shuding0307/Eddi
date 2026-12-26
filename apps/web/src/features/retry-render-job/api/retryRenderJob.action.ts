@@ -12,13 +12,13 @@ import {
 import { MAX_HOOK_LENGTH, MAX_PROMPT_LENGTH } from '@/shared/config';
 
 /**
- * 끝났거나 실패한 작업을 같은 클립·설정으로 새 작업으로 다시 편집한다.
+ * 끝났거나 실패·취소된 작업을 같은 클립·설정으로 새 작업으로 다시 편집한다.
  * 폼의 `prompt` 는 AI 에게 하는 추가 요청(예: "후킹 문구는 ... 로")이고, 비우면 이전 요청을 그대로 이어간다.
  * 원본 작업은 그대로 두어 결과를 비교할 수 있다.
  */
 export async function retryRenderJobAction(jobId: string, form: FormData): Promise<void> {
   const source = await getRenderJob(jobId);
-  if (!source || (source.status !== 'done' && source.status !== 'failed')) {
+  if (!source || (source.status !== 'done' && source.status !== 'failed' && source.status !== 'canceled')) {
     redirect(`/jobs/${jobId}`);
   }
 
