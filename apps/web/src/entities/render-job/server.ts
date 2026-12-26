@@ -11,5 +11,5 @@ export {
   updateJob,
 } from './api/jobStore.service';
 export { clipFile, jobDir, outputFile } from './api/paths';
-export { confirmReview, rerenderJob, startRenderJob } from './api/runRenderJob.service';
+export { cancelRenderJob, confirmReview, rerenderJob, startRenderJob } from './api/runRenderJob.service';
 export { serveFile } from './api/serveFile';

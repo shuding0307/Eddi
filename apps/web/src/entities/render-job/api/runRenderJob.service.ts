@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -28,8 +28,21 @@ function enqueue<T>(jobId: string, task: () => Promise<T>): Promise<T | undefine
   return next;
 }
 
+/** 실행 중인 자식 프로세스. 개발 서버가 모듈을 다시 불러와도 취소할 수 있게 globalThis 에 둔다. */
+const g = globalThis as typeof globalThis & { __eddiProcs?: Map<string, ChildProcess> };
+const procs = (g.__eddiProcs ??= new Map<string, ChildProcess>());
+
+/** 취소된 작업은 늦게 도착한 출력·종료 처리가 상태를 되돌리지 못하게 막는다. */
+async function patch(jobId: string, changes: Partial<RenderJob>): Promise<RenderJob | undefined> {
+  const current = await readJob(jobId);
+  if (!current || current.status === 'canceled') return undefined;
+  return updateJob(jobId, changes);
+}
+
 const fail = (jobId: string, error: string) =>
-  enqueue(jobId, () => updateJob(jobId, { status: 'failed', error, finishedAt: new Date().toISOString() }));
+  enqueue(jobId, () => patch(jobId, { status: 'failed', error, finishedAt: new Date().toISOString() }));
+
+const isCanceled = async (jobId: string) => (await readJob(jobId))?.status === 'canceled';
 
 /** CLI 하위 명령 하나를 실행한다. 출력 줄은 작업 상태에 반영하고, 끝나면 `onExit` 를 부른다. */
 function runCli(jobId: string, command: string, args: string[], onExit: (code: number | null) => void): void {
@@ -37,19 +50,19 @@ function runCli(jobId: string, command: string, args: string[], onExit: (code: n
   const child = spawn(
     process.execPath,
     [join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs'), join(root, 'packages', 'core', 'src', 'cli.ts'), command, ...args],
-    { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] },
+    // 새 프로세스 그룹으로 띄워, 취소할 때 FFmpeg 같은 손자 프로세스까지 함께 끝낸다.
+    { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: true },
   );
+  procs.set(jobId, child);
 
   createInterface({ input: child.stdout }).on('line', (line) => {
     const parsed = parseCliLine(line);
     if (!parsed) return;
-    const { note, ...patch } = parsed;
+    const { note, ...changes } = parsed;
     if (note) {
-      void enqueue(jobId, async () =>
-        updateJob(jobId, { notes: [...((await readJob(jobId))?.notes ?? []), note] }),
-      );
+      void enqueue(jobId, async () => patch(jobId, { notes: [...((await readJob(jobId))?.notes ?? []), note] }));
     }
-    if (Object.keys(patch).length > 0) void enqueue(jobId, () => updateJob(jobId, patch));
+    if (Object.keys(changes).length > 0) void enqueue(jobId, () => patch(jobId, changes));
   });
 
   let stderr = '';
@@ -59,8 +72,10 @@ function runCli(jobId: string, command: string, args: string[], onExit: (code: n
 
   child.on('error', (err) => void fail(jobId, err.message));
   child.on('close', (code) => {
-    // 출력 줄 처리가 모두 끝난 뒤에 다음 단계를 정한다.
+    if (procs.get(jobId) === child) procs.delete(jobId);
+    // 출력 줄 처리가 모두 끝난 뒤에 다음 단계를 정한다. 취소된 작업은 아무것도 이어가지 않는다.
     void enqueue(jobId, async () => {
+      if (await isCanceled(jobId)) return;
       if (code === 0) onExit(code);
       else await fail(jobId, stderr.trim() || `종료 코드 ${code}`);
     });
@@ -73,13 +88,13 @@ function runCli(jobId: string, command: string, args: string[], onExit: (code: n
  */
 function render(job: RenderJob): Promise<unknown> {
   const started = enqueue(job.id, () =>
-    updateJob(job.id, { status: 'running', step: 'edit', finishedAt: undefined, error: undefined }),
+    patch(job.id, { status: 'running', step: 'edit', finishedAt: undefined, error: undefined }),
   );
   runCli(
     job.id,
     'render',
     ['-o', outputFile(job.id), '--caption-position', job.captionPosition, '--font', job.captionFont],
-    () => void enqueue(job.id, () => updateJob(job.id, { status: 'done', finishedAt: new Date().toISOString() })),
+    () => void enqueue(job.id, () => patch(job.id, { status: 'done', finishedAt: new Date().toISOString() })),
   );
   return started;
 }
@@ -102,12 +117,12 @@ export function startRenderJob(job: RenderJob, clipPaths: string[]): void {
   if (job.prompt) args.push('--prompt', job.prompt);
   args.push(...clipPaths);
 
-  void enqueue(job.id, () => updateJob(job.id, { status: 'running' }));
+  void enqueue(job.id, () => patch(job.id, { status: 'running' }));
   runCli(job.id, 'plan', args, () => {
     void (async () => {
       const fresh = await readJob(job.id);
       if (fresh && (fresh.reviewCount ?? 0) > 0) {
-        await updateJob(job.id, { status: 'review', step: undefined });
+        await patch(job.id, { status: 'review', step: undefined });
       } else {
         void render(job);
       }
@@ -117,7 +132,7 @@ export function startRenderJob(job: RenderJob, clipPaths: string[]): void {
 
 /** 사람이 고른 테이크(묶음 id → 후보 번호)를 계획에 반영하고 렌더를 이어간다. */
 export async function confirmReview(job: RenderJob, choices: Record<string, number>): Promise<void> {
-  const started = enqueue(job.id, () => updateJob(job.id, { status: 'running', step: 'plan' }));
+  const started = enqueue(job.id, () => patch(job.id, { status: 'running', step: 'plan' }));
   runCli(job.id, 'review', ['-o', outputFile(job.id), '--choices', JSON.stringify(choices)], () => void render(job));
   await started;
 }
@@ -125,4 +140,28 @@ export async function confirmReview(job: RenderJob, choices: Record<string, numb
 /** 저장된 계획으로 렌더만 다시 한다(자막 위치 변경 등). 분석·AI 호출은 없다. */
 export async function rerenderJob(job: RenderJob): Promise<void> {
   await render(job);
+}
+
+/**
+ * 대기·편집 중이거나 검토를 기다리는 작업을 취소한다. 상태를 먼저 `canceled` 로 바꿔 두고 실행 중인 프로세스를 끝내므로,
+ * 늦게 도착한 출력이나 종료 처리가 상태를 되돌리지 못한다. 취소할 수 없는 상태면 false.
+ */
+export async function cancelRenderJob(jobId: string): Promise<boolean> {
+  const canceled = await enqueue(jobId, async () => {
+    const job = await readJob(jobId);
+    if (!job || (job.status !== 'queued' && job.status !== 'running' && job.status !== 'review')) return false;
+    await updateJob(jobId, { status: 'canceled', step: undefined, finishedAt: new Date().toISOString() });
+    return true;
+  });
+  if (!canceled) return false;
+
+  const child = procs.get(jobId);
+  if (child?.pid) {
+    try {
+      process.kill(-child.pid, 'SIGTERM');
+    } catch {
+      child.kill('SIGTERM');
+    }
+  }
+  return true;
 }

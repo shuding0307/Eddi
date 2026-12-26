@@ -155,4 +155,38 @@ describe('createRenderJobAction', () => {
     const to = await retryRenderJobAction(running.id, new FormData()).catch((e: Error) => e.message);
     expect(to).toBe(`REDIRECT:/jobs/${running.id}`);
   });
+
+  it.skipIf(!hasFixtures)('편집 중인 작업을 취소하면 canceled 가 되고 프로세스가 끝나며 끝난 작업은 취소할 수 없다', async () => {
+    const { createRenderJobAction } = await import('./createRenderJob.action');
+    const { getRenderJob, outputFile } = await import('@/entities/render-job/server');
+    const { cancelRenderJobAction } = await import('@/features/cancel-render-job/api/cancelRenderJob.action');
+
+    const form = new FormData();
+    form.set('type', 'talking-head');
+    form.set('description', '취소 테스트');
+    form.set('durationSec', '30');
+    form.set('autoRotate', 'on');
+    form.append('clips', await file('talk-landscape.mp4'));
+    const redirected = await createRenderJobAction({}, form).catch((e: Error) => e.message);
+    const id = String(redirected).split('/').pop()!;
+
+    expect(await cancelRenderJobAction(id)).toEqual({ ok: true });
+    expect((await getRenderJob(id))?.status).toBe('canceled');
+    expect((await cancelRenderJobAction(id)).ok).toBe(false); // 이미 취소됨
+
+    // 프로세스가 끝난 뒤에도 상태가 canceled 로 남고 결과 파일도 만들어지지 않는다.
+    await new Promise((r) => setTimeout(r, 6000));
+    const after = await getRenderJob(id);
+    expect(after?.status).toBe('canceled');
+    expect(after?.error).toBeUndefined();
+    const { execFileSync } = await import('node:child_process');
+    expect(execFileSync('ps', ['-A', '-o', 'command=']).toString()).not.toContain(id);
+    expect(existsSync(outputFile(id))).toBe(false);
+
+    // 취소된 작업은 같은 설정으로 다시 편집할 수 있다.
+    const { retryRenderJobAction } = await import('@/features/retry-render-job/api/retryRenderJob.action');
+    const retried = await retryRenderJobAction(id, new FormData()).catch((e: Error) => e.message);
+    expect(retried).toMatch(/^REDIRECT:\/jobs\/[0-9a-f-]{36}$/);
+    expect(String(retried)).not.toContain(id);
+  }, 60_000);
 });

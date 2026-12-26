@@ -4,6 +4,7 @@ import Link from 'next/link';
 
 import { JobStatusBadge, type RenderJob } from '@/entities/render-job';
 import { VIDEO_TYPE_INFO } from '@/entities/video-type';
+import { CancelButton } from '@/features/cancel-render-job';
 import { ReviewRetakes } from '@/features/confirm-review';
 import { CaptionControl } from '@/features/edit-caption';
 import { RetryForm } from '@/features/retry-render-job';
@@ -49,13 +50,21 @@ export function RenderJobPanel({ initialJob }: Props) {
         </Card>
       )}
 
-      {job.status !== 'done' && job.status !== 'failed' && (
-        <Card>
+      {job.status !== 'done' && job.status !== 'failed' && job.status !== 'canceled' && (
+        <Card className="flex flex-col gap-4">
           <JobProgress job={job} />
+          <CancelButton jobId={job.id} onCanceled={() => void refresh()} />
         </Card>
       )}
 
       {job.status === 'review' && <ReviewRetakes job={job} onConfirmed={() => void refresh()} />}
+
+      {job.status === 'canceled' && (
+        <Card className="text-sm text-ink/70">
+          <p className="font-semibold">편집을 취소했어요.</p>
+          <p className="mt-1 text-xs">아래에서 같은 설정으로 다시 편집하거나 새로 만들 수 있어요.</p>
+        </Card>
+      )}
 
       {job.status === 'failed' && (
         <Card className="border-red-200 bg-red-50 text-sm text-red-800">
@@ -64,7 +73,7 @@ export function RenderJobPanel({ initialJob }: Props) {
         </Card>
       )}
 
-      {(job.status === 'done' || job.status === 'failed') && (
+      {(job.status === 'done' || job.status === 'failed' || job.status === 'canceled') && (
         <Card className="flex flex-col gap-4">
           <RetryForm jobId={job.id} initialPrompt={job.prompt} initialHook={job.hookText} />
           <Link href="/" className="self-start text-sm font-semibold underline underline-offset-4">

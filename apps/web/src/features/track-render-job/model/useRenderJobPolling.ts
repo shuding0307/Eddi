@@ -20,7 +20,7 @@ export function useRenderJobPolling(initial: RenderJob): { job: RenderJob; refre
   }, [initial.id]);
 
   useEffect(() => {
-    if (job.status === 'done' || job.status === 'failed') return;
+    if (job.status === 'done' || job.status === 'failed' || job.status === 'canceled') return;
     const timer = setInterval(() => void refresh(), INTERVAL_MS);
     return () => clearInterval(timer);
   }, [job.status, refresh]);

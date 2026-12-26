@@ -1,7 +1,7 @@
 import type { VideoType } from '@/entities/video-type/@x/render-job';
 import type { CaptionFont, CaptionPosition } from '@/shared/config';
 
-export const RENDER_STATUSES = ['queued', 'running', 'review', 'done', 'failed'] as const;
+export const RENDER_STATUSES = ['queued', 'running', 'review', 'done', 'failed', 'canceled'] as const;
 export type RenderStatus = (typeof RENDER_STATUSES)[number];
 
 export type RenderStep = 'analyze' | 'plan' | 'edit' | 'compose';
