@@ -17,6 +17,18 @@ import { type RetakeGroup, applyRetakeChoices, detectRetakes } from "./retakes.j
 import { EditPlan, MAX_DURATION_SEC, type Template, type VideoType } from "./schema.js";
 import { dropSilentWords } from "./transcript.js";
 
+/** 대본이 이 단어 수보다 짧으면 사실상 말이 없는 클립이다. whisper 는 소리 없는 구간에서도 한두 마디를 지어낸다. */
+const MIN_WORDS_FOR_SPEECH = 5;
+
+/**
+ * 화면 설명(프레임 이해)이 필요한 클립인지. 말이 없거나 거의 없는 클립은 화면을 봐야 무엇인지 알 수 있다.
+ * 반응형은 얼굴 클립과 사용 클립을 구분해야 하므로 말이 있어도 항상 설명을 받는다. 그 밖에는 비용을 아끼려고 생략한다.
+ */
+export function needsFrames(type: VideoType, transcript: Transcript | undefined): boolean {
+  if (type === "reaction") return true;
+  return (transcript?.words.length ?? 0) < MIN_WORDS_FOR_SPEECH;
+}
+
 export type PlanStageOptions = {
   type: VideoType;
   description: string;
@@ -114,8 +126,7 @@ export async function planStage(opts: PlanStageOptions): Promise<PlanStageResult
     const silence = await detectSilence(clip);
     const raw = clip.hasAudio ? await stt.transcribe({ clip, hint: description }) : undefined;
     const transcript = raw && dropSilentWords(raw, clip, silence);
-    // 대본이 없는 클립만 프레임 이해를 호출해 비용을 아낀다.
-    const frames = transcript?.text ? undefined : await describer.describe(clip, description);
+    const frames = needsFrames(type, transcript) ? await describer.describe(clip, description) : undefined;
     analyses.push({ clip, silence, transcript, frames });
   }
 
