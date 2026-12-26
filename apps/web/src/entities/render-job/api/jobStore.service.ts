@@ -19,6 +19,7 @@ export async function createJob(
     | 'description'
     | 'productName'
     | 'cta'
+    | 'hookText'
     | 'clipNames'
     | 'durationSec'
     | 'speedUp'

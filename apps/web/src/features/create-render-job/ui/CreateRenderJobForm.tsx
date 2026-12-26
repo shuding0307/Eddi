@@ -15,6 +15,7 @@ import {
   DEFAULT_DURATION_SEC,
   DURATION_OPTIONS,
   MAX_DESCRIPTION_LENGTH,
+  MAX_HOOK_LENGTH,
 } from '@/shared/config';
 import { Button, Field } from '@/shared/ui';
 
@@ -164,6 +165,13 @@ export function CreateRenderJobForm() {
           </label>
         )}
       </fieldset>
+
+      <Field
+        label="후킹 문구 (선택)"
+        hint="영상 첫 장면 위에 크게 띄워요. 비워 두면 AI 가 영상 내용으로 만들어요."
+      >
+        <input name="hookText" maxLength={MAX_HOOK_LENGTH} placeholder="예) 이거 모르면 손해" className={inputClass} />
+      </Field>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="제품명 카드 (선택)" hint="영상 처음 3초에 표시돼요.">

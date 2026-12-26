@@ -9,7 +9,7 @@ import {
   startRenderJob,
   updateJob,
 } from '@/entities/render-job/server';
-import { MAX_PROMPT_LENGTH } from '@/shared/config';
+import { MAX_HOOK_LENGTH, MAX_PROMPT_LENGTH } from '@/shared/config';
 
 /**
  * 끝났거나 실패한 작업을 같은 클립·설정으로 새 작업으로 다시 편집한다.
@@ -22,6 +22,10 @@ export async function retryRenderJobAction(jobId: string, form: FormData): Promi
     redirect(`/jobs/${jobId}`);
   }
 
+  const text = (key: string, max: number) => {
+    const v = form.get(key);
+    return (typeof v === 'string' ? v.trim() : '').slice(0, max);
+  };
   const typed = form.get('prompt');
   const prompt = (typeof typed === 'string' ? typed.trim() : '').slice(0, MAX_PROMPT_LENGTH);
 
@@ -30,6 +34,8 @@ export async function retryRenderJobAction(jobId: string, form: FormData): Promi
     description: source.description,
     productName: source.productName,
     cta: source.cta,
+    // 후킹 문구 칸은 현재 값이 채워진 채 오므로, 비우면 AI 가 다시 만든다.
+    hookText: text('hookText', MAX_HOOK_LENGTH) || undefined,
     clipNames: source.clipNames,
     durationSec: source.durationSec,
     speedUp: source.speedUp,

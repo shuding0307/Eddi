@@ -46,6 +46,7 @@ describe('createRenderJobAction', () => {
     form.set('captionPosition', 'top');
     form.set('captionFont', 'jua');
     form.set('cta', '구매 링크는 프로필에');
+    form.set('hookText', '충전 끝판왕');
     form.append('clips', await file('talk-landscape.mp4'));
     form.append('clips', await file('demo-portrait.mp4'));
 
@@ -61,6 +62,7 @@ describe('createRenderJobAction', () => {
       autoRotate: true,
       captionPosition: 'top',
       captionFont: 'jua',
+      hookText: '충전 끝판왕',
     });
     for (let i = 0; i < 120 && job?.status !== 'done' && job?.status !== 'failed'; i++) {
       await new Promise((r) => setTimeout(r, 1000));
@@ -74,6 +76,7 @@ describe('createRenderJobAction', () => {
     // 다시 편집: 같은 설정·클립으로 새 작업이 만들어지고 원본은 그대로 남는다.
     const { retryRenderJobAction } = await import('@/features/retry-render-job/api/retryRenderJob.action');
     const retryForm = new FormData();
+    retryForm.set('hookText', '이거 모르면 손해');
     retryForm.set('prompt', "후킹 문구는 '충전 끝판왕'으로");
     const retried = await retryRenderJobAction(id, retryForm).catch((e: Error) => e.message);
     expect(retried).toMatch(/^REDIRECT:\/jobs\/[0-9a-f-]{36}$/);
@@ -87,6 +90,7 @@ describe('createRenderJobAction', () => {
       speedUp: true,
       clipNames: job?.clipNames,
       prompt: "후킹 문구는 '충전 끝판왕'으로",
+      hookText: '이거 모르면 손해',
     });
     for (let i = 0; i < 120 && again?.status !== 'done' && again?.status !== 'failed'; i++) {
       await new Promise((r) => setTimeout(r, 1000));

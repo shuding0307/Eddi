@@ -11,6 +11,7 @@ import {
   MAX_CLIPS,
   MAX_CLIP_MB,
   MAX_DESCRIPTION_LENGTH,
+  MAX_HOOK_LENGTH,
 } from '@/shared/config';
 
 export const createRenderJobSchema = z.object({
@@ -29,6 +30,7 @@ export const createRenderJobSchema = z.object({
   captionFont: z.enum(CAPTION_FONTS),
   productName: z.string().trim().max(60).optional(),
   cta: z.string().trim().max(60).optional(),
+  hookText: z.string().trim().max(MAX_HOOK_LENGTH, `후킹 문구는 ${MAX_HOOK_LENGTH}자까지 적을 수 있어요.`).optional(),
   clips: z
     .array(
       z
@@ -59,6 +61,7 @@ export function readCreateRenderJobForm(form: FormData) {
     captionFont: form.get('captionFont') ?? DEFAULT_CAPTION_FONT,
     productName: text('productName'),
     cta: text('cta'),
+    hookText: text('hookText'),
     clips: form.getAll('clips').filter((f): f is File => f instanceof File && f.size > 0),
   };
 }
