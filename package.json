@@ -6,6 +6,10 @@
     "apps/*"
   ],
   "scripts": {
+    "dev": "npm run dev -w @eddi/web",
+    "build": "npm run build -w @eddi/web",
+    "start": "npm run start -w @eddi/web",
+    "lint": "npm run lint -w @eddi/web",
     "test": "npm test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },

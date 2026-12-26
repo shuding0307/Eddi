@@ -12,7 +12,7 @@
 - 웹앱: Next.js + Supabase (인증, DB, Storage)
 - 영상 처리: FFmpeg, STT(Whisper 또는 클라우드), 얼굴 검출(MediaPipe 등). 자막·카드는 `@napi-rs/canvas` PNG + FFmpeg overlay (서체는 `packages/core/assets/fonts` 의 OFL 번들, 새 서체는 라이선스 확인 후 추가) (Remotion은 라이선스 때문에 보류, 이 맥의 FFmpeg는 libass 없음)
 - 렌더 워커: 서버리스 함수가 아닌 별도 컨테이너 워커 + 작업 큐. 상태는 `render_jobs` 테이블
-- 프론트엔드는 `apps/web` (Next.js 16 + Tailwind 4, FSD 구조). 레이어·import 규칙은 `docs/frontend-conventions.md`, `npm run lint -w @eddi/web` 로 검사. Supabase 는 아직 없고 로컬 파일 저장소 + core CLI 자식 프로세스로 동작
+- 프론트엔드는 `apps/web` (Next.js 16 + Tailwind 4, FSD 구조). 레이어·import 규칙은 `docs/frontend-conventions.md`, `npm run lint` 로 검사 (루트에서 `npm run dev` 로 웹앱 실행). Supabase 는 아직 없고 로컬 파일 저장소 + core CLI 자식 프로세스로 동작
 - 코어 파이프라인은 `packages/core` (`npm test`, `npm run eddi -w @eddi/core -- run ...`). 진행 상황은 `docs/dev-plan.md` 체크리스트.
 - AI 호출은 `GEMINI_API_KEY` 가 있으면 Gemini(`packages/core/src/gemini/`, 기본 `gemini-3.8-flash`), 없고 `ANTHROPIC_API_KEY` 가 있으면 Claude(`src/claude/`, 기본 `claude-opus-5-5`), 둘 다 없으면 mock. 모델은 `EDDI_MODEL`. STT 는 로컬 whisper.cpp 모델(`~/.cache/eddi/models/ggml-small.bin`, `EDDI_WHISPER_MODEL`)이 있으면 사용, 없으면 mock.
 - 테스트 영상은 `packages/core/scripts/make-fixtures.ts` 가 lavfi + `say` 로 생성한다 (macOS 전용, 다른 OS에서는 해당 테스트를 건너뜀).
