@@ -6,7 +6,7 @@ import { JobStatusBadge, type RenderJob } from '@/entities/render-job';
 import { VIDEO_TYPE_INFO } from '@/entities/video-type';
 import { ReviewRetakes } from '@/features/confirm-review';
 import { CaptionControl } from '@/features/edit-caption';
-import { RetryButton } from '@/features/retry-render-job';
+import { RetryForm } from '@/features/retry-render-job';
 import { JobProgress, useRenderJobPolling } from '@/features/track-render-job';
 import { CAPTION_FONT_LABEL, CAPTION_POSITION_LABEL } from '@/shared/config';
 import { Card } from '@/shared/ui';
@@ -29,6 +29,7 @@ export function RenderJobPanel({ initialJob }: Props) {
       <Card className="flex flex-col gap-1 text-sm">
         <span className="whitespace-pre-wrap">{job.description}</span>
         <span className="text-xs text-ink/50">클립 {job.clipNames.length}개 · {job.clipNames.join(', ')}</span>
+        {job.prompt && <span className="text-xs text-ink/70">AI 요청: {job.prompt}</span>}
         <span className="text-xs text-ink/50">
           길이 최대 {job.durationSec}초
           {job.speedUp && ' · 시연 장면 배속'}
@@ -63,12 +64,12 @@ export function RenderJobPanel({ initialJob }: Props) {
       )}
 
       {(job.status === 'done' || job.status === 'failed') && (
-        <div className="flex flex-wrap items-center gap-3">
-          <RetryButton jobId={job.id} />
-          <Link href="/" className="text-sm font-semibold underline underline-offset-4">
+        <Card className="flex flex-col gap-4">
+          <RetryForm jobId={job.id} initialPrompt={job.prompt} />
+          <Link href="/" className="self-start text-sm font-semibold underline underline-offset-4">
             새로 만들기
           </Link>
-        </div>
+        </Card>
       )}
 
       {job.status === 'done' && (

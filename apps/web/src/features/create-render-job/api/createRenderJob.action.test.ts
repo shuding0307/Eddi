@@ -73,13 +73,21 @@ describe('createRenderJobAction', () => {
 
     // 다시 편집: 같은 설정·클립으로 새 작업이 만들어지고 원본은 그대로 남는다.
     const { retryRenderJobAction } = await import('@/features/retry-render-job/api/retryRenderJob.action');
-    const retried = await retryRenderJobAction(id).catch((e: Error) => e.message);
+    const retryForm = new FormData();
+    retryForm.set('prompt', "후킹 문구는 '충전 끝판왕'으로");
+    const retried = await retryRenderJobAction(id, retryForm).catch((e: Error) => e.message);
     expect(retried).toMatch(/^REDIRECT:\/jobs\/[0-9a-f-]{36}$/);
     const newId = String(retried).split('/').pop()!;
     expect(newId).not.toBe(id);
 
     let again = await getRenderJob(newId);
-    expect(again).toMatchObject({ retryOf: id, durationSec: 15, speedUp: true, clipNames: job?.clipNames });
+    expect(again).toMatchObject({
+      retryOf: id,
+      durationSec: 15,
+      speedUp: true,
+      clipNames: job?.clipNames,
+      prompt: "후킹 문구는 '충전 끝판왕'으로",
+    });
     for (let i = 0; i < 120 && again?.status !== 'done' && again?.status !== 'failed'; i++) {
       await new Promise((r) => setTimeout(r, 1000));
       again = await getRenderJob(newId);
@@ -140,7 +148,7 @@ describe('createRenderJobAction', () => {
       captionPosition: 'bottom',
       captionFont: 'pretendard',
     });
-    const to = await retryRenderJobAction(running.id).catch((e: Error) => e.message);
+    const to = await retryRenderJobAction(running.id, new FormData()).catch((e: Error) => e.message);
     expect(to).toBe(`REDIRECT:/jobs/${running.id}`);
   });
 });
