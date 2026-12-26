@@ -79,6 +79,8 @@ describe("대본 순서대로 편집", () => {
     // 대본 줄 순서(1→2→3)대로 자막이 나온다.
     expect(text.indexOf("소개할게요")).toBeLessThan(text.indexOf("가벼워요"));
     expect(text.indexOf("가벼워요")).toBeLessThan(text.indexOf("빠릅니다"));
+    expect(text).toContain("크기가 정말 작고 가벼워요."); // 세 줄 모두 자막이 있다
+    expect(text).toContain("충전 속도도 아주 빠릅니다.");
     expect(caps.every((c) => c.text.split(" ").length <= 4)).toBe(true);
     for (let i = 1; i < caps.length; i++) expect(caps[i]!.start).toBeGreaterThanOrEqual(caps[i - 1]!.end - 1e-6);
   });

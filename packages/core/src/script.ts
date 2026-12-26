@@ -118,7 +118,9 @@ function lineOf(seg: TimelineSegment, matches: ScriptMatch[]): number | undefine
     for (const c of m.candidates) {
       if (c.clipId !== seg.clipId || c.score < MIN_MATCH) continue;
       const sec = overlap(seg, c);
-      if (sec > MIN_OVERLAP && (!best || sec > best.sec)) best = { index: m.index, sec };
+      // 겹친 시간에 점수를 곱해, 여러 줄이 이어 붙은 느슨한 후보보다 그 줄만 정확히 말한 후보를 앞세운다.
+      const weight = sec * c.score;
+      if (sec > MIN_OVERLAP && (!best || weight > best.sec)) best = { index: m.index, sec: weight };
     }
   }
   return best?.index;
