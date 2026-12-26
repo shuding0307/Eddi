@@ -22,7 +22,6 @@ export const CAPTION_FONT_LABEL: Record<CaptionFont, string> = {
 };
 export const DEFAULT_CAPTION_FONT: CaptionFont = 'pretendard';
 
-export const MAX_PROMPT_LENGTH = 500;
 export const MAX_HOOK_LENGTH = 30;
 
 export const MAX_REFERENCES = 4;

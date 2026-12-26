@@ -13,6 +13,5 @@ export {
   MAX_REFERENCES,
   MAX_REFERENCE_MB,
   MAX_HOOK_LENGTH,
-  MAX_PROMPT_LENGTH,
 } from './limits';
 export type { CaptionFont, CaptionPosition } from './limits';

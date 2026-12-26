@@ -2,7 +2,7 @@
 
 import { useFormStatus } from 'react-dom';
 
-import { MAX_HOOK_LENGTH, MAX_PROMPT_LENGTH, MAX_REFERENCES } from '@/shared/config';
+import { MAX_HOOK_LENGTH, MAX_REFERENCES } from '@/shared/config';
 import { Button } from '@/shared/ui';
 
 import { retryRenderJobAction } from '../api/retryRenderJob.action';
@@ -45,7 +45,6 @@ export function RetryForm({ jobId, initialPrompt, initialHook, referenceCount = 
         <textarea
           name="prompt"
           rows={3}
-          maxLength={MAX_PROMPT_LENGTH}
           defaultValue={initialPrompt}
           placeholder="예) 마지막 장면은 빼고, 배터리 용량을 강조해 줘"
           className="w-full rounded-lg border border-ink/20 bg-white px-3 py-2 text-sm outline-none focus:border-ink"

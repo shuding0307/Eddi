@@ -80,7 +80,9 @@ describe('createRenderJobAction', () => {
     const { retryRenderJobAction } = await import('@/features/retry-render-job/api/retryRenderJob.action');
     const retryForm = new FormData();
     retryForm.set('hookText', '이거 모르면 손해');
-    retryForm.set('prompt', "후킹 문구는 '충전 끝판왕'으로");
+    // 글자 수 제한이 없어야 하므로 예전 상한(500자)을 훌쩍 넘는 긴 요청도 그대로 저장된다.
+    const longPrompt = `마지막 장면은 빼고 배터리 용량을 강조해 줘. ${'자세한 설명 '.repeat(500)}`;
+    retryForm.set('prompt', longPrompt);
     const retried = await retryRenderJobAction(id, retryForm).catch((e: Error) => e.message);
     expect(retried).toMatch(/^REDIRECT:\/jobs\/[0-9a-f-]{36}$/);
     const newId = String(retried).split('/').pop()!;
@@ -92,7 +94,7 @@ describe('createRenderJobAction', () => {
       durationSec: 15,
       speedUp: true,
       clipNames: job?.clipNames,
-      prompt: "후킹 문구는 '충전 끝판왕'으로",
+      prompt: longPrompt.trim(),
       hookText: '이거 모르면 손해',
       referenceNames: ['레퍼런스.png'], // 새로 올리지 않아서 이전 참고 이미지를 이어 쓴다
     });

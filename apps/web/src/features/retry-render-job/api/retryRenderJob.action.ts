@@ -11,7 +11,12 @@ import {
   startRenderJob,
   updateJob,
 } from '@/entities/render-job/server';
-import { MAX_HOOK_LENGTH, MAX_PROMPT_LENGTH, MAX_REFERENCES, MAX_REFERENCE_MB } from '@/shared/config';
+import { MAX_HOOK_LENGTH, MAX_REFERENCES, MAX_REFERENCE_MB } from '@/shared/config';
+
+/**
+ * AI 요청은 글자 수 제한을 두지 않는다. 다만 명령줄 인자로 넘기고 모델 비용도 그대로 드니, 사람이 쓸 수 없는 크기(붙여넣기 사고 등)만 막는 안전선을 둔다.
+ */
+const PROMPT_SAFETY_CAP = 20_000;
 
 /**
  * 끝났거나 실패·취소된 작업을 같은 클립·설정으로 새 작업으로 다시 편집한다.
@@ -29,7 +34,7 @@ export async function retryRenderJobAction(jobId: string, form: FormData): Promi
     return (typeof v === 'string' ? v.trim() : '').slice(0, max);
   };
   const typed = form.get('prompt');
-  const prompt = (typeof typed === 'string' ? typed.trim() : '').slice(0, MAX_PROMPT_LENGTH);
+  const prompt = (typeof typed === 'string' ? typed.trim() : '').slice(0, PROMPT_SAFETY_CAP);
 
   // 새 이미지를 올렸으면 그것으로 바꾸고, 올리지 않았으면 이전 참고 이미지를 이어 쓴다.
   const uploaded = form
