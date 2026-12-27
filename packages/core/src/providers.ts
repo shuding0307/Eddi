@@ -43,6 +43,31 @@ export interface OrientationDetector {
   detect(clip: Clip): Promise<Orientation>;
 }
 
+/** 레퍼런스 영상을 보고 AI 가 쓰는 스타일 요약. AI 가 없으면 모두 빈 문자열. */
+export type ReferenceAnalysis = {
+  /** 훅·전개·마무리 구성 */
+  structure: string;
+  /** 컷 리듬과 화면 전환, 배속 */
+  pacing: string;
+  /** 자막 스타일·위치·밀도·강조 방식 */
+  captions: string;
+  /** 말투와 분위기 */
+  tone: string;
+};
+
+export type ReferenceAnalyzeInput = {
+  clip: Clip;
+  /** 시간 순서대로 뽑은 대표 프레임(JPEG) */
+  frames: Buffer[];
+  /** 측정한 컷 전환 횟수와 평균 컷 길이(초) */
+  cuts: number;
+  avgCutSec: number;
+};
+
+export interface ReferenceAnalyzer {
+  analyze(input: ReferenceAnalyzeInput): Promise<ReferenceAnalysis>;
+}
+
 export type ClipAnalysis = {
   clip: Clip;
   silence: SilenceRange[];
@@ -52,6 +77,24 @@ export type ClipAnalysis = {
 
 /** AI 에 보여 주는 참고 이미지. 사용자가 원하는 결과의 모습(장면 구성, 자막 스타일 등)을 보여 준다. */
 export type ReferenceImage = { mimeType: "image/jpeg"; data: string };
+
+/** 프로젝트의 편집 가이드. 레퍼런스 영상은 올릴 때 분석한 요약과 대표 프레임으로 전달한다. */
+export type PlannerGuide = {
+  name: string;
+  guidelines: string;
+  references: {
+    name: string;
+    duration: number;
+    cuts: number;
+    avgCutSec: number;
+    structure: string;
+    pacing: string;
+    captions: string;
+    tone: string;
+  }[];
+  /** 레퍼런스 대표 프레임. 참고 이미지보다 앞에 붙는다. */
+  frames: ReferenceImage[];
+};
 
 export type PlannerInput = {
   type: VideoType;
@@ -63,6 +106,8 @@ export type PlannerInput = {
   allowSpeedUp?: boolean;
   /** 사용자가 준 대본과 영상 속 말을 맞춰 본 결과. 있으면 대본 순서대로 편집한다. */
   script?: ScriptMatch[];
+  /** 프로젝트의 편집 가이드라인과 레퍼런스 영상 요약. 있으면 그 스타일에 맞춰 계획한다. */
+  guide?: PlannerGuide;
   /** 사용자가 올린 참고 이미지. AI 편집 계획에서만 쓴다. */
   references?: ReferenceImage[];
   /** 사용자가 다시 편집하면서 적은 추가 요청. 유형 규칙·길이 상한을 바꾸지는 못한다. */

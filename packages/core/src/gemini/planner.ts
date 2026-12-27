@@ -4,6 +4,7 @@ import {
   assemblePlan,
   buildSystemPrompt,
   buildUserPrompt,
+  plannerImages,
   plannerJsonSchema,
 } from "../claude/planner.js";
 import { type GeminiOptions, callGemini } from "./client.js";
@@ -18,7 +19,7 @@ export class GeminiPlanner implements PlannerProvider {
         {
           role: "user",
           parts: [
-            ...(input.references ?? []).map((r) => ({ inlineData: { mimeType: r.mimeType, data: r.data } })),
+            ...plannerImages(input).map((r) => ({ inlineData: { mimeType: r.mimeType, data: r.data } })),
             { text: buildUserPrompt(input) },
           ],
         },

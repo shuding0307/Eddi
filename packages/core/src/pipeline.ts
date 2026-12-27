@@ -9,6 +9,7 @@ import type {
   ClipAnalysis,
   FrameDescriber,
   OrientationDetector,
+  PlannerGuide,
   PlannerProvider,
   SttProvider,
   Transcript,
@@ -48,6 +49,8 @@ export type PlanStageOptions = {
   autoRotate?: boolean;
   /** 사용자가 준 대본. 있으면 영상 속 말과 맞춰 보고 대본 순서·문장대로 편집한다. */
   script?: string;
+  /** 프로젝트의 편집 가이드라인과 레퍼런스 영상 요약(`toPlannerGuide`). AI 편집 계획에서만 반영된다. */
+  guide?: PlannerGuide;
   /** 참고 이미지 파일 경로(최대 4장). 줄여서 AI 편집 계획에만 보여 준다. */
   references?: string[];
   /** 다시 편집할 때 사용자가 적은 추가 요청. AI 편집 계획에만 반영된다. */
@@ -105,6 +108,7 @@ export async function planStage(opts: PlanStageOptions): Promise<PlanStageResult
     allowSpeedUp = true,
     autoRotate = true,
     instructions,
+    guide,
     references: referencePaths = [],
     script,
     template,
@@ -166,11 +170,15 @@ export async function planStage(opts: PlanStageOptions): Promise<PlanStageResult
     maxDuration: Math.min(maxDuration, MAX_DURATION_SEC),
     allowSpeedUp,
     ...(instructions ? { instructions } : {}),
+    ...(guide ? { guide } : {}),
     ...(references.length > 0 ? { references } : {}),
     ...(scriptMatches.length > 0 ? { script: scriptMatches } : {}),
   });
   if (instructions && result.source === "fallback") {
     onInfo("추가 요청은 AI 편집 계획에서만 반영돼요. 이번에는 기본 규칙으로 편집해서 반영되지 않았어요");
+  }
+  if (guide && result.source === "fallback") {
+    onInfo("프로젝트 가이드와 레퍼런스는 AI 편집 계획에서만 반영돼요. 이번에는 기본 규칙으로 편집해서 반영되지 않았어요");
   }
   if (references.length > 0 && result.source === "fallback") {
     onInfo("참고 이미지는 AI 편집 계획에서만 반영돼요. 이번에는 기본 규칙으로 편집해서 반영되지 않았어요");
