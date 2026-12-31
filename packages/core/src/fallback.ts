@@ -1,6 +1,6 @@
 import { invertRanges } from "./analyze.js";
 import { isDemoClip } from "./demo.js";
-import { buildScriptCaptions, scriptTimeline } from "./script.js";
+import { buildScriptCaptions, fitScriptToDuration, scriptTimeline } from "./script.js";
 import type { ClipAnalysis, PlannerInput, Transcript } from "./providers.js";
 import {
   type Caption,
@@ -236,7 +236,8 @@ export function fallbackPlan(input: PlannerInput): EditPlan {
   // 대본이 있고 영상에서 찾은 줄이 있으면 대본 순서대로 편집한다(AI 없이도).
   const scripted = input.script?.some((m) => m.matched) ? scriptTimeline(input.script) : [];
   if (input.script && scripted.length > 0) {
-    const capped = capToDuration(scripted, maxDuration);
+    // 대본 내용은 하나도 덜어 내지 않는다. 길이가 넘으면 배속으로 담고, 그래도 안 되면 이유를 알린다.
+    const capped = fitScriptToDuration(scripted, maxDuration, Boolean(allowSpeedUp));
     const transcripts = analyses.flatMap((a) => (a.transcript ? [a.transcript] : []));
     return EditPlan.parse({
       version: 1 as const,

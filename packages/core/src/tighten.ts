@@ -1,7 +1,7 @@
 import { speechRanges } from "./fallback.js";
 import type { ClipAnalysis, Transcript } from "./providers.js";
 import { EditPlan, type TimelineSegment } from "./schema.js";
-import { rebuildCaptions } from "./retakes.js";
+import { type ScriptMatch, captionsForTimeline } from "./script.js";
 
 /** 조각 하나가 이보다 짧으면 버린다. */
 const MIN_PIECE = 0.25;
@@ -31,11 +31,16 @@ export function tightenTimeline(timeline: TimelineSegment[], analyses: ClipAnaly
 }
 
 /** 계획의 컷 구간을 촘촘하게 다듬고, 구간이 바뀌었으면 자막을 새 컷에 맞춰 다시 만든다. */
-export function tightenPlan(plan: EditPlan, analyses: ClipAnalysis[], transcripts: Transcript[]): EditPlan {
+export function tightenPlan(
+  plan: EditPlan,
+  analyses: ClipAnalysis[],
+  transcripts: Transcript[],
+  script?: ScriptMatch[],
+): EditPlan {
   const timeline = tightenTimeline(plan.timeline, analyses);
   const same =
     timeline.length === plan.timeline.length &&
     timeline.every((s, i) => s.start === plan.timeline[i]!.start && s.end === plan.timeline[i]!.end);
   if (same) return plan;
-  return EditPlan.parse({ ...plan, timeline, captions: rebuildCaptions(plan, timeline, transcripts) });
+  return EditPlan.parse({ ...plan, timeline, captions: captionsForTimeline(plan, timeline, transcripts, script) });
 }

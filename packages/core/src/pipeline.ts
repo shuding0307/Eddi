@@ -16,9 +16,9 @@ import type {
   SttProvider,
   Transcript,
 } from "./providers.js";
-import { alignScript, splitScript } from "./script.js";
+import { type ScriptMatch, alignScript, captionsForTimeline, splitScript } from "./script.js";
 import { prepareReferences } from "./references.js";
-import { type RetakeGroup, applyRetakeChoices, detectRetakes, rebuildCaptions } from "./retakes.js";
+import { type RetakeGroup, applyRetakeChoices, detectRetakes } from "./retakes.js";
 import { EditPlan, MAX_DURATION_SEC, type Template, type VideoType } from "./schema.js";
 import { dropSilentWords } from "./transcript.js";
 
@@ -81,6 +81,8 @@ export function stagePaths(outPath: string) {
     plan: `${base}.plan.json`,
     review: `${base}.review.json`,
     transcripts: `${base}.transcripts.json`,
+    /** 대본이 있을 때 줄마다 영상에서 찾은 결과. 컷을 고쳐도 자막을 대본 그대로 다시 만들려고 둔다. */
+    script: `${base}.script.json`,
     base: `${base}.base.mp4`,
   };
 }
@@ -161,8 +163,9 @@ export async function planStage(opts: PlanStageOptions): Promise<PlanStageResult
   if (scriptMatches.length > 0) {
     const found = scriptMatches.filter((m) => m.matched).length;
     onInfo(`대본 ${scriptMatches.length}줄 중 ${found}줄을 영상에서 찾았어요`);
-    for (const m of scriptMatches.filter((m) => !m.matched).slice(0, 3)) {
-      onInfo(`영상에서 찾지 못한 대본: "${m.text}"`);
+    // 영상에서 말하지 않은 줄은 넣을 장면이 없다. 어느 줄인지 모두 알린다.
+    for (const m of scriptMatches.filter((m) => !m.matched)) {
+      onInfo(`영상에서 찾지 못한 대본 ${m.index + 1}번째 줄: "${m.text}"`);
     }
   }
 
@@ -194,7 +197,7 @@ export async function planStage(opts: PlanStageOptions): Promise<PlanStageResult
 
   // 말하는 영상은 AI 가 고른 구간 안에 남은 쉼도 걷어 낸다. 제품 시연은 말 없는 장면이 볼거리라 그대로 둔다.
   const spoken = analyses.flatMap((a) => (a.transcript ? [a.transcript] : []));
-  if (type !== "product-demo") plan = tightenPlan(plan, analyses, spoken);
+  if (type !== "product-demo") plan = tightenPlan(plan, analyses, spoken, scriptMatches);
 
   // 같은 말을 여러 번 한 곳은 기본 선택(마지막 테이크)을 적용해 두고, 사람이 바꿀 수 있게 남긴다.
   const transcripts = analyses.flatMap((a) => (a.transcript ? [a.transcript] : []));
@@ -212,6 +215,7 @@ export async function planStage(opts: PlanStageOptions): Promise<PlanStageResult
   await writeFile(paths.plan, JSON.stringify(plan, null, 2));
   await writeFile(paths.transcripts, JSON.stringify(transcripts, null, 2));
   await writeFile(paths.review, JSON.stringify(review, null, 2));
+  if (scriptMatches.length > 0) await writeFile(paths.script, JSON.stringify(scriptMatches, null, 2));
 
   return { plan, planPath: paths.plan, planSource: result.source, planErrors: result.errors, review };
 }
@@ -279,7 +283,8 @@ export async function applyCuts(outPath: string, order: number[]): Promise<EditP
 
   const timeline = order.map((i) => plan.timeline[i]!);
   const transcripts = JSON.parse(await readFile(paths.transcripts, "utf8")) as Transcript[];
-  const next = EditPlan.parse({ ...plan, timeline, captions: rebuildCaptions(plan, timeline, transcripts) });
+  const script = existsSync(paths.script) ? (JSON.parse(await readFile(paths.script, "utf8")) as ScriptMatch[]) : undefined;
+  const next = EditPlan.parse({ ...plan, timeline, captions: captionsForTimeline(plan, timeline, transcripts, script) });
   await writeFile(paths.plan, JSON.stringify(next, null, 2));
   return next;
 }
