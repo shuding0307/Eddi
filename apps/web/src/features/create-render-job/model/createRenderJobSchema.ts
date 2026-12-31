@@ -19,6 +19,7 @@ import {
 const SPEED_UP_TYPES = new Set<string>(['product-demo', 'reaction']);
 
 export const createRenderJobSchema = z.object({
+  projectId: z.uuid().optional(),
   type: z.enum(VIDEO_TYPES, { message: '영상 유형을 선택해 주세요.' }),
   description: z
     .string()
@@ -28,6 +29,8 @@ export const createRenderJobSchema = z.object({
   durationSec: z
     .number()
     .refine((n) => (DURATION_OPTIONS as readonly number[]).includes(n), '영상 길이를 선택해 주세요.'),
+  /** 단계마다 멈추지 않고 완성본까지 자동으로 진행 */
+  autoProceed: z.boolean(),
   speedUp: z.boolean(),
   autoRotate: z.boolean(),
   captionPosition: z.enum(CAPTION_POSITIONS),
@@ -64,12 +67,14 @@ export function readCreateRenderJobForm(form: FormData) {
     return typeof v === 'string' && v.trim() ? v : undefined;
   };
   return {
+    projectId: text('projectId'),
     type: form.get('type'),
     description: form.get('description') ?? '',
     durationSec: Number(form.get('durationSec') ?? DEFAULT_DURATION_SEC),
     // 체크박스는 체크했을 때만 값이 온다. 배속은 시연 화면이 있는 제품 시연·반응형에서만 의미가 있다.
     speedUp: SPEED_UP_TYPES.has(String(form.get('type'))) && form.get('speedUp') === 'on',
     autoRotate: form.get('autoRotate') === 'on',
+    autoProceed: form.get('autoProceed') === 'on',
     captionPosition: form.get('captionPosition') ?? DEFAULT_CAPTION_POSITION,
     captionFont: form.get('captionFont') ?? DEFAULT_CAPTION_FONT,
     script: text('script'),

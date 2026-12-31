@@ -17,8 +17,21 @@ import {
 import { GeminiFrameDescriber } from "./gemini/frames.js";
 import { GeminiOrientationDetector } from "./gemini/orientation.js";
 import { GeminiPlanner } from "./gemini/planner.js";
-import { MockFrameDescriber, MockOrientationDetector, MockPlanner, MockStt } from "./mocks.js";
-import type { FrameDescriber, OrientationDetector, PlannerProvider, SttProvider } from "./providers.js";
+import { GeminiReferenceAnalyzer } from "./gemini/reference.js";
+import {
+  MockFrameDescriber,
+  MockOrientationDetector,
+  MockPlanner,
+  MockReferenceAnalyzer,
+  MockStt,
+} from "./mocks.js";
+import type {
+  FrameDescriber,
+  OrientationDetector,
+  PlannerProvider,
+  ReferenceAnalyzer,
+  SttProvider,
+} from "./providers.js";
 
 export type ProviderSet = {
   kind: "gemini" | "claude" | "mock";
@@ -28,6 +41,8 @@ export type ProviderSet = {
   describer: FrameDescriber;
   /** 화면 방향 감지. Claude 구현은 아직 없어 Gemini 가 아니면 항상 "돌릴 필요 없음". */
   orientation: OrientationDetector;
+  /** 레퍼런스 영상 분석. 영상을 볼 수 있는 Gemini 만 서술 요약을 만들고, 나머지는 측정값만 남긴다. */
+  referenceAnalyzer: ReferenceAnalyzer;
   stt: SttProvider;
   sttLabel: string;
   meter?: UsageMeter;
@@ -60,6 +75,7 @@ export function createProviders(
       planner: new GeminiPlanner(opts),
       describer: new GeminiFrameDescriber(opts),
       orientation: new GeminiOrientationDetector(opts),
+      referenceAnalyzer: new GeminiReferenceAnalyzer(opts),
       stt,
       sttLabel,
       meter,
@@ -72,6 +88,7 @@ export function createProviders(
       planner: new MockPlanner(),
       describer: new MockFrameDescriber(),
       orientation: new MockOrientationDetector(),
+      referenceAnalyzer: new MockReferenceAnalyzer(),
       stt,
       sttLabel,
     };
@@ -86,6 +103,7 @@ export function createProviders(
     planner: new ClaudePlanner(opts),
     describer: new ClaudeFrameDescriber(opts),
     orientation: new MockOrientationDetector(),
+    referenceAnalyzer: new MockReferenceAnalyzer(),
     stt,
     sttLabel,
     meter,

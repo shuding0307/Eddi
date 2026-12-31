@@ -2,8 +2,8 @@ import { cp, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promise
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-import type { RenderJob, ReviewState } from '../model/types';
-import { dataDir, jobDir, jobFile, referencesDir, reviewFile, scriptFile } from './paths';
+import type { PlanView, RenderJob, ReviewState } from '../model/types';
+import { dataDir, jobDir, jobFile, planFile, referencesDir, reviewFile, scriptFile, transcriptsFile } from './paths';
 
 const clipsDir = (id: string) => join(jobDir(id), 'clips');
 
@@ -16,6 +16,8 @@ export async function createJob(
   input: Pick<
     RenderJob,
     | 'type'
+    | 'projectId'
+    | 'autoProceed'
     | 'description'
     | 'productName'
     | 'cta'
@@ -63,7 +65,7 @@ export async function updateJob(id: string, patch: Partial<RenderJob>): Promise<
   return next;
 }
 
-export async function listJobs(limit = 20): Promise<RenderJob[]> {
+export async function listJobs(limit = 20, projectId?: string): Promise<RenderJob[]> {
   let ids: string[];
   try {
     ids = await readdir(`${dataDir()}/jobs`);
@@ -72,7 +74,7 @@ export async function listJobs(limit = 20): Promise<RenderJob[]> {
   }
   const jobs = await Promise.all(ids.map((id) => readJob(id)));
   return jobs
-    .filter((j): j is RenderJob => Boolean(j))
+    .filter((j): j is RenderJob => Boolean(j) && (projectId === undefined || j?.projectId === projectId))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, limit);
 }
@@ -144,4 +146,46 @@ export async function saveReferences(jobId: string, files: File[]): Promise<stri
 export async function saveScript(jobId: string, script: string): Promise<void> {
   await mkdir(jobDir(jobId), { recursive: true });
   await writeFile(scriptFile(jobId), script);
+}
+
+interface PlanFile {
+  timeline: { clipId: string; start: number; end: number; speed?: number }[];
+  captions: { start: number; end: number; text: string }[];
+}
+
+interface TranscriptFile {
+  clipId: string;
+  words: { text: string; start: number; end: number }[];
+}
+
+/**
+ * 확인 화면에 보여 줄 편집 계획(컷 구간과 자막). core 가 저장한 계획 파일을 읽고,
+ * 구간마다 그 안에서 한 말을 음성 인식 결과에서 붙인다. 계획이 아직 없으면 undefined.
+ */
+export async function readPlanView(id: string): Promise<PlanView | undefined> {
+  if (!isJobId(id)) return undefined;
+  let plan: PlanFile;
+  try {
+    plan = JSON.parse(await readFile(planFile(id), 'utf8')) as PlanFile;
+  } catch {
+    return undefined;
+  }
+  let transcripts: TranscriptFile[] = [];
+  try {
+    transcripts = JSON.parse(await readFile(transcriptsFile(id), 'utf8')) as TranscriptFile[];
+  } catch {
+    // 음성 인식 결과가 없으면(말 없는 클립) 구간에 문구 없이 보여 준다.
+  }
+  const words = new Map(transcripts.map((t) => [t.clipId, t.words]));
+  return {
+    segments: plan.timeline.map((seg, index) => ({
+      index,
+      ...seg,
+      text: (words.get(seg.clipId) ?? [])
+        .filter((w) => w.start >= seg.start - 0.05 && w.end <= seg.end + 0.05)
+        .map((w) => w.text)
+        .join(' '),
+    })),
+    captions: plan.captions.map((c, index) => ({ index, ...c })),
+  };
 }

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { redirect } from 'next/navigation';
 
+import { getProject } from '@/entities/project/server';
 import { createJob, jobDir, saveReferences, saveScript, startRenderJob, updateJob } from '@/entities/render-job/server';
 
 import { createRenderJobSchema, readCreateRenderJobForm } from '../model/createRenderJobSchema';
@@ -39,6 +40,9 @@ export async function createRenderJobAction(
   }
 
   const { clips, references, ...rest } = parsed.data;
+  if (rest.projectId && !(await getProject(rest.projectId))) {
+    return { message: '프로젝트를 찾을 수 없어요. 프로젝트를 다시 선택해 주세요.' };
+  }
   const job = await createJob({
     ...rest,
     clipNames: clips.map((c) => c.name),

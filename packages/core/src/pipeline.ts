@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { detectSilence, probeClip } from "./analyze.js";
@@ -9,13 +10,14 @@ import type {
   ClipAnalysis,
   FrameDescriber,
   OrientationDetector,
+  PlannerGuide,
   PlannerProvider,
   SttProvider,
   Transcript,
 } from "./providers.js";
 import { alignScript, splitScript } from "./script.js";
 import { prepareReferences } from "./references.js";
-import { type RetakeGroup, applyRetakeChoices, detectRetakes } from "./retakes.js";
+import { type RetakeGroup, applyRetakeChoices, detectRetakes, rebuildCaptions } from "./retakes.js";
 import { EditPlan, MAX_DURATION_SEC, type Template, type VideoType } from "./schema.js";
 import { dropSilentWords } from "./transcript.js";
 
@@ -48,6 +50,8 @@ export type PlanStageOptions = {
   autoRotate?: boolean;
   /** 사용자가 준 대본. 있으면 영상 속 말과 맞춰 보고 대본 순서·문장대로 편집한다. */
   script?: string;
+  /** 프로젝트의 편집 가이드라인과 레퍼런스 영상 요약(`toPlannerGuide`). AI 편집 계획에서만 반영된다. */
+  guide?: PlannerGuide;
   /** 참고 이미지 파일 경로(최대 4장). 줄여서 AI 편집 계획에만 보여 준다. */
   references?: string[];
   /** 다시 편집할 때 사용자가 적은 추가 요청. AI 편집 계획에만 반영된다. */
@@ -62,6 +66,8 @@ export type PlanStageOptions = {
 export type RenderStageOptions = {
   /** 자막·템플릿 합성 단계. 없으면 편집 결과(base)를 그대로 출력한다. */
   compose?: (plan: EditPlan, basePath: string, outPath: string) => Promise<void>;
+  /** 컷 편집(`cutStage`)이 만든 자막 없는 영상이 있으면 다시 만들지 않고 자막 합성만 한다. 컷을 고쳤다면 켜지 않는다. */
+  reuseBase?: boolean;
   onStep?: (step: string) => void;
 };
 
@@ -105,6 +111,7 @@ export async function planStage(opts: PlanStageOptions): Promise<PlanStageResult
     allowSpeedUp = true,
     autoRotate = true,
     instructions,
+    guide,
     references: referencePaths = [],
     script,
     template,
@@ -166,11 +173,15 @@ export async function planStage(opts: PlanStageOptions): Promise<PlanStageResult
     maxDuration: Math.min(maxDuration, MAX_DURATION_SEC),
     allowSpeedUp,
     ...(instructions ? { instructions } : {}),
+    ...(guide ? { guide } : {}),
     ...(references.length > 0 ? { references } : {}),
     ...(scriptMatches.length > 0 ? { script: scriptMatches } : {}),
   });
   if (instructions && result.source === "fallback") {
     onInfo("추가 요청은 AI 편집 계획에서만 반영돼요. 이번에는 기본 규칙으로 편집해서 반영되지 않았어요");
+  }
+  if (guide && result.source === "fallback") {
+    onInfo("프로젝트 가이드와 레퍼런스는 AI 편집 계획에서만 반영돼요. 이번에는 기본 규칙으로 편집해서 반영되지 않았어요");
   }
   if (references.length > 0 && result.source === "fallback") {
     onInfo("참고 이미지는 AI 편집 계획에서만 반영돼요. 이번에는 기본 규칙으로 편집해서 반영되지 않았어요");
@@ -220,17 +231,78 @@ export async function applyReview(outPath: string, choices: Record<string, numbe
 
 /** 3~5단계: 계획대로 컷 편집(배속 포함) → 자막·카드 합성. 계획만 읽고 분석 결과는 쓰지 않는다. */
 export async function renderStage(plan: EditPlan, outPath: string, opts: RenderStageOptions = {}): Promise<void> {
-  const { compose, onStep = () => {} } = opts;
+  const { compose, reuseBase = false, onStep = () => {} } = opts;
   await mkdir(dirname(outPath), { recursive: true });
 
-  onStep("edit");
   const basePath = compose ? stagePaths(outPath).base : outPath;
-  await runEdit(plan, basePath);
+  if (!(reuseBase && compose && existsSync(basePath))) {
+    onStep("edit");
+    await runEdit(plan, basePath);
+  }
 
   if (compose) {
     onStep("compose");
     await compose(plan, basePath, outPath);
   }
+}
+
+/** 컷 확인용: 자막·카드 없이 컷 편집(배속 포함)만 해서 `stagePaths(outPath).base` 에 쓴다. */
+export async function cutStage(plan: EditPlan, outPath: string, opts: { onStep?: (step: string) => void } = {}): Promise<string> {
+  const { base } = stagePaths(outPath);
+  await mkdir(dirname(outPath), { recursive: true });
+  opts.onStep?.("edit");
+  await runEdit(plan, base);
+  return base;
+}
+
+/**
+ * 컷 확인에서 사람이 고친 결과 반영. `order` 는 새 타임라인에 넣을 기존 구간 번호(0부터)를 영상 순서대로 적은 것이다.
+ * 빠진 번호는 지운 구간, 순서가 다르면 순서를 바꾼 것이다. 컷이 그대로면 자막도 건드리지 않고,
+ * 바뀌었으면 자막을 새 컷에 맞춰 대본에서 다시 만든다. 계획 파일을 덮어쓰고 영상은 만들지 않는다.
+ */
+export async function applyCuts(outPath: string, order: number[]): Promise<EditPlan> {
+  const paths = stagePaths(outPath);
+  const plan = EditPlan.parse(JSON.parse(await readFile(paths.plan, "utf8")));
+  if (order.length === 0) throw new Error("구간을 하나 이상 남겨야 합니다");
+  const seen = new Set<number>();
+  for (const i of order) {
+    if (!Number.isInteger(i) || i < 0 || i >= plan.timeline.length) throw new Error(`구간 ${i} 가 없습니다`);
+    if (seen.has(i)) throw new Error(`구간 ${i} 가 두 번 들어 있습니다`);
+    seen.add(i);
+  }
+  if (order.length === plan.timeline.length && order.every((v, i) => v === i)) return plan;
+
+  const timeline = order.map((i) => plan.timeline[i]!);
+  const transcripts = JSON.parse(await readFile(paths.transcripts, "utf8")) as Transcript[];
+  const next = EditPlan.parse({ ...plan, timeline, captions: rebuildCaptions(plan, timeline, transcripts) });
+  await writeFile(paths.plan, JSON.stringify(next, null, 2));
+  return next;
+}
+
+/** 자막 확인에서 사람이 고친 문구. `remove` 면 그 자막을 지운다. 번호는 계획의 자막 순서(0부터). */
+export type CaptionEdit = { index: number; text?: string; remove?: boolean };
+
+export async function applyCaptionEdits(outPath: string, edits: CaptionEdit[]): Promise<EditPlan> {
+  const paths = stagePaths(outPath);
+  const plan = EditPlan.parse(JSON.parse(await readFile(paths.plan, "utf8")));
+  const captions = plan.captions.map((c) => ({ ...c }));
+  const removed = new Set<number>();
+  for (const e of edits) {
+    const cap = captions[e.index];
+    if (!Number.isInteger(e.index) || !cap) throw new Error(`자막 ${e.index} 가 없습니다`);
+    if (e.remove) {
+      removed.add(e.index);
+      continue;
+    }
+    if (e.text !== undefined) {
+      const text = e.text.trim();
+      if (!text) throw new Error(`자막 ${e.index} 문구가 비어 있습니다. 지우려면 삭제를 쓰세요`);
+      cap.text = text;
+    }
+  }
+  const next = EditPlan.parse({ ...plan, captions: captions.filter((_, i) => !removed.has(i)) });
+  await writeFile(paths.plan, JSON.stringify(next, null, 2));
+  return next;
 }
 
 export async function readPlan(outPath: string): Promise<EditPlan> {

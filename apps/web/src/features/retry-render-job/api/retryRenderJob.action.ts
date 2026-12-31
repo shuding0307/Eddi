@@ -47,6 +47,7 @@ export async function retryRenderJobAction(jobId: string, form: FormData): Promi
     .slice(0, MAX_REFERENCES);
 
   const job = await createJob({
+    projectId: source.projectId,
     type: source.type,
     description: source.description,
     productName: source.productName,
@@ -58,6 +59,7 @@ export async function retryRenderJobAction(jobId: string, form: FormData): Promi
     durationSec: source.durationSec,
     speedUp: source.speedUp,
     autoRotate: source.autoRotate,
+    autoProceed: source.autoProceed,
     captionPosition: source.captionPosition,
     captionFont: source.captionFont,
     script: script || undefined,

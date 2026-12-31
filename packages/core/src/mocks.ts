@@ -6,6 +6,9 @@ import type {
   OrientationDetector,
   PlannerInput,
   PlannerProvider,
+  ReferenceAnalysis,
+  ReferenceAnalyzeInput,
+  ReferenceAnalyzer,
   SttInput,
   SttProvider,
   Transcript,
@@ -40,5 +43,12 @@ export class MockOrientationDetector implements OrientationDetector {
 export class MockPlanner implements PlannerProvider {
   async plan(input: PlannerInput): Promise<unknown> {
     return fallbackPlan(input);
+  }
+}
+
+/** AI 없이 측정값(컷 수, 평균 컷 길이)만 쓰고 서술 항목은 비워 둔다. */
+export class MockReferenceAnalyzer implements ReferenceAnalyzer {
+  async analyze(_input: ReferenceAnalyzeInput): Promise<ReferenceAnalysis> {
+    return { structure: "", pacing: "", captions: "", tone: "" };
   }
 }

@@ -1,6 +1,6 @@
 import 'server-only';
 
-export { getRecentRenderJobs, getRenderJob } from './api/getRenderJob.query';
+export { getProjectRenderJobs, getRecentRenderJobs, getRenderJob } from './api/getRenderJob.query';
 export {
   clipNameAt,
   copyClips,
@@ -9,11 +9,22 @@ export {
   isJobId,
   listClipPaths,
   listReferencePaths,
+  readPlanView,
   readReview,
   saveReferences,
   saveScript,
   updateJob,
 } from './api/jobStore.service';
-export { clipFile, jobDir, outputFile, referencesDir, scriptFile } from './api/paths';
-export { cancelRenderJob, confirmReview, rerenderJob, startRenderJob } from './api/runRenderJob.service';
+export { baseFile, clipFile, jobDir, outputFile, referencesDir, scriptFile } from './api/paths';
+export {
+  approveCaptions,
+  approveCuts,
+  cancelRenderJob,
+  confirmReview,
+  editCaptionTexts,
+  editCuts,
+  rerenderJob,
+  startRenderJob,
+} from './api/runRenderJob.service';
+export type { CaptionTextEdit } from './api/runRenderJob.service';
 export { serveFile } from './api/serveFile';

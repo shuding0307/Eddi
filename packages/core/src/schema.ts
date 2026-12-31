@@ -53,7 +53,7 @@ export type Caption = z.infer<typeof Caption>;
 export const CaptionPosition = z.enum(["top", "middle", "bottom"]);
 export type CaptionPosition = z.infer<typeof CaptionPosition>;
 
-export const CaptionFont = z.enum(["pretendard", "black-han-sans", "jua"]);
+export const CaptionFont = z.enum(["pretendard", "black-han-sans", "jua", "suit", "paperlogy", "s-core-dream", "neujot", "gamdasal"]);
 export type CaptionFont = z.infer<typeof CaptionFont>;
 
 export const Template = z.object({

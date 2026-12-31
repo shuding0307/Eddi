@@ -4,8 +4,20 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { composeVideo } from "./compose.js";
 import { MAX_HOOK_CHARS } from "./claude/planner.js";
-import { applyReview, planStage, readPlan, renderStage, runPipeline, stagePaths } from "./pipeline.js";
+import {
+  type CaptionEdit,
+  applyCaptionEdits,
+  applyCuts,
+  applyReview,
+  cutStage,
+  planStage,
+  readPlan,
+  renderStage,
+  runPipeline,
+  stagePaths,
+} from "./pipeline.js";
 import { loadDotEnv } from "./env.js";
+import { addReference, createProject, loadProject, projectDefaults, removeReference, toPlannerGuide } from "./project.js";
 import { createProviders } from "./providers-select.js";
 import { CaptionFont, CaptionPosition, EditPlan, MAX_DURATION_SEC, SubtitleStyle, VideoType } from "./schema.js";
 
@@ -14,8 +26,15 @@ loadDotEnv();
 const USAGE = `사용법:
   eddi run    --type <talking-head|reaction|product-demo> --desc "<영상 설명>" -o <out.mp4> <클립...>
   eddi plan   (run 과 같은 옵션) 분석과 컷 편집 계획까지만 하고 멈춘다. <out>.plan.json, <out>.review.json 을 쓴다
+  eddi project init <폴더> --name <이름> --type <유형> [--guide "<가이드라인>" | --guide-file <파일>]
+  eddi project add-reference <폴더> <레퍼런스 영상> [--name <이름>]   영상을 분석해 프로젝트에 더한다
+  eddi project remove-reference <폴더> <id>
+  eddi project show <폴더>
   eddi review --choices '{"g1":0}' -o <out.mp4>   반복 테이크 선택을 계획에 반영한다
-  eddi render -o <out.mp4> [--style ..] [--caption-position ..] [--font ..]   저장된 계획대로 영상을 만든다
+  eddi cut -o <out.mp4>                              저장된 계획대로 자막 없는 컷 편집본(<out>.base.mp4)만 만든다 (컷 확인용)
+  eddi cuts --order '[0,2,1]' -o <out.mp4>           컷 확인 결과를 계획에 반영한다 (남길 구간 번호를 영상 순서대로, 빠진 번호는 지움)
+  eddi captions --edits '[{"index":0,"text":".."},{"index":3,"remove":true}]' -o <out.mp4>   자막 확인 결과를 계획에 반영한다
+  eddi render -o <out.mp4> [--reuse-base] [--style ..] [--caption-position ..] [--font ..]   저장된 계획대로 영상을 만든다 (--reuse-base: 컷 편집본이 있으면 자막 합성만)
 
 옵션:
   --type   영상 유형 (필수)
@@ -26,6 +45,7 @@ const USAGE = `사용법:
   --style  자막 스타일 (${SubtitleStyle.options.join(" | ")})
   --font   자막 서체 (${CaptionFont.options.join(" | ")}, 기본 pretendard)
   --script 대본 문장(줄바꿈 가능). --script-file 로 파일을 줄 수도 있다. 있으면 대본 순서·문장대로 편집한다
+  --project 프로젝트 폴더. 가이드라인·레퍼런스 영상 요약·유형·길이·템플릿 기본값을 쓴다 (직접 준 옵션이 우선, --type 생략 가능)
   --reference 참고 이미지(최대 4장, 여러 번 쓸 수 있음). 원하는 결과의 모습을 AI 에게 보여 준다
   --prompt 다시 편집할 때 AI 에게 하는 추가 요청 (예: "후킹 문구는 ... 로")
   --caption-position  자막 세로 위치 (${CaptionPosition.options.join(" | ")}, 기본 bottom)
@@ -47,7 +67,7 @@ const fail = (message: string): number => {
 
 async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
-  if (command !== "run" && command !== "plan" && command !== "review" && command !== "render") {
+  if (command !== "run" && command !== "plan" && command !== "review" && command !== "render" && command !== "cut" && command !== "cuts" && command !== "captions" && command !== "project") {
     console.error(USAGE);
     return command === undefined || command === "--help" ? 0 : 1;
   }
@@ -57,6 +77,10 @@ async function main(argv: string[]): Promise<number> {
     allowPositionals: true,
     options: {
       type: { type: "string" },
+      name: { type: "string" },
+      guide: { type: "string" },
+      "guide-file": { type: "string" },
+      project: { type: "string" },
       desc: { type: "string", default: "" },
       product: { type: "string" },
       cta: { type: "string" },
@@ -69,6 +93,9 @@ async function main(argv: string[]): Promise<number> {
       script: { type: "string" },
       "script-file": { type: "string" },
       choices: { type: "string" },
+      order: { type: "string" },
+      edits: { type: "string" },
+      "reuse-base": { type: "boolean", default: false },
       duration: { type: "string" },
       speed: { type: "string" },
       "no-auto-rotate": { type: "boolean", default: false },
@@ -100,6 +127,8 @@ async function main(argv: string[]): Promise<number> {
   const compose = (plan: EditPlan, base: string, out: string) =>
     composeVideo(plan, base, out, { workDir: outPath.replace(/\.[^.]+$/, "") + ".overlays" });
 
+  if (command === "project") return projectCommand(positionals, values, cwd);
+
   if (command === "review") {
     let choices: Record<string, number>;
     try {
@@ -112,19 +141,56 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
 
+  if (command === "cut") {
+    const base = await cutStage(await readPlan(outPath), outPath, { onStep: (step) => console.log(`[${step}]`) });
+    console.log(`컷 편집본: ${base}`);
+    return 0;
+  }
+
+  if (command === "cuts") {
+    let order: unknown;
+    try {
+      order = JSON.parse(values.order ?? "");
+    } catch {
+      return fail("--order 는 JSON 배열이어야 합니다. 예: '[0,2,1]'");
+    }
+    if (!Array.isArray(order) || !order.every((n) => typeof n === "number")) {
+      return fail("--order 는 구간 번호(숫자)의 배열이어야 합니다.");
+    }
+    const plan = await applyCuts(outPath, order as number[]);
+    console.log(`계획: ${stagePaths(outPath).plan} (구간 ${plan.timeline.length}개, 자막 ${plan.captions.length}개)`);
+    return 0;
+  }
+
+  if (command === "captions") {
+    let edits: unknown;
+    try {
+      edits = JSON.parse(values.edits ?? "");
+    } catch {
+      return fail("--edits 는 JSON 배열이어야 합니다. 예: '[{\"index\":0,\"text\":\"새 문구\"}]'");
+    }
+    if (!Array.isArray(edits)) return fail("--edits 는 JSON 배열이어야 합니다.");
+    const plan = await applyCaptionEdits(outPath, edits as CaptionEdit[]);
+    console.log(`계획: ${stagePaths(outPath).plan} (자막 ${plan.captions.length}개)`);
+    return 0;
+  }
+
   if (command === "render") {
     const saved = await readPlan(outPath);
     const plan = EditPlan.parse({ ...saved, template: { ...saved.template, ...template } });
-    await renderStage(plan, outPath, { compose, onStep: (step) => console.log(`[${step}]`) });
+    await renderStage(plan, outPath, { compose, reuseBase: values["reuse-base"], onStep: (step) => console.log(`[${step}]`) });
     console.log(`출력: ${outPath}`);
     return 0;
   }
 
-  const type = VideoType.safeParse(values.type);
+  const project = values.project ? await loadProject(resolve(cwd, values.project)) : undefined;
+  const defaults = project ? projectDefaults(project.guide) : undefined;
+
+  const type = VideoType.safeParse(values.type ?? defaults?.type);
   if (!type.success) return fail(`--type 은 ${VideoType.options.join(" | ")} 중 하나여야 합니다.`);
   if (positionals.length === 0) return fail("클립 파일이 필요합니다.");
 
-  const duration = values.duration === undefined ? undefined : Number(values.duration);
+  const duration = values.duration === undefined ? defaults?.maxDuration : Number(values.duration);
   if (duration !== undefined && !(duration >= 5 && duration <= MAX_DURATION_SEC)) {
     return fail(`--duration 은 5~${MAX_DURATION_SEC} 사이의 초 단위 숫자여야 합니다.`);
   }
@@ -138,6 +204,7 @@ async function main(argv: string[]): Promise<number> {
 
   const providers = createProviders();
   console.log(`AI: ${providers.label} / STT: ${providers.sttLabel}`);
+  if (project) console.log(`프로젝트: ${project.guide.name} (레퍼런스 ${project.guide.references.length}개)`);
   const planOpts = {
     stt: providers.stt,
     planner: providers.planner,
@@ -152,8 +219,9 @@ async function main(argv: string[]): Promise<number> {
     outPath,
     ...(values.prompt?.trim() ? { instructions: values.prompt.trim() } : {}),
     ...(script ? { script } : {}),
+    ...(project ? { guide: toPlannerGuide(project) } : {}),
     ...(values.reference?.length ? { references: values.reference.map((p) => resolve(cwd, p)) } : {}),
-    template,
+    template: { ...defaults?.template, ...template },
     onStep: (step: string) => console.log(`[${step}]`),
     onInfo: (message: string) => console.log(`참고: ${message}`),
   };
@@ -170,6 +238,49 @@ async function main(argv: string[]): Promise<number> {
   if (command === "plan") console.log(`검토: ${result.review.groups.length}`);
   else console.log(`출력: ${outPath}`);
   return 0;
+}
+
+type CliValues = { name?: string; type?: string; guide?: string; "guide-file"?: string };
+
+async function projectCommand(positionals: string[], values: CliValues, cwd: string): Promise<number> {
+  const [sub, dirArg, arg] = positionals;
+  if (!dirArg) return fail("프로젝트 폴더가 필요합니다.");
+  const dir = resolve(cwd, dirArg);
+
+  if (sub === "init") {
+    const type = VideoType.safeParse(values.type);
+    if (!type.success) return fail(`--type 은 ${VideoType.options.join(" | ")} 중 하나여야 합니다.`);
+    if (!values.name?.trim()) return fail("--name 이 필요합니다.");
+    const guidelines = values["guide-file"]
+      ? (await readFile(resolve(cwd, values["guide-file"]), "utf8")).trim()
+      : (values.guide ?? "").trim();
+    await createProject(dir, { name: values.name.trim(), type: type.data, guidelines });
+    console.log(`프로젝트 만듦: ${dir}`);
+    return 0;
+  }
+
+  if (sub === "add-reference") {
+    if (!arg) return fail("레퍼런스 영상 파일이 필요합니다.");
+    const providers = createProviders();
+    console.log(`AI: ${providers.label}`);
+    const ref = await addReference(dir, resolve(cwd, arg), providers.referenceAnalyzer, values.name);
+    console.log(`레퍼런스 ${ref.id}: ${ref.duration}초, 컷 ${ref.cuts}회 (평균 ${ref.avgCutSec}초)`);
+    if (!ref.structure) console.log("참고: AI 분석 없이 측정값만 저장했어요 (GEMINI_API_KEY 가 있으면 구성·자막·말투도 분석해요)");
+    return 0;
+  }
+
+  if (sub === "remove-reference") {
+    if (!arg) return fail("레퍼런스 id 가 필요합니다.");
+    await removeReference(dir, arg);
+    return 0;
+  }
+
+  if (sub === "show") {
+    const { guide } = await loadProject(dir);
+    console.log(JSON.stringify({ ...guide, references: guide.references.map(({ frames: _f, ...r }) => r) }, null, 2));
+    return 0;
+  }
+  return fail("project 하위 명령은 init | add-reference | remove-reference | show 입니다.");
 }
 
 main(process.argv.slice(2)).then(

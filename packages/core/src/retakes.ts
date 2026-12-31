@@ -1,7 +1,7 @@
 import { applyCorrections, transcriptLines, withEmphasis } from "./claude/planner.js";
 import { buildCaptions } from "./fallback.js";
 import type { Transcript } from "./providers.js";
-import { EditPlan, type TimelineSegment, segmentDuration } from "./schema.js";
+import { type Caption, EditPlan, type TimelineSegment, segmentDuration } from "./schema.js";
 
 /** 같은 말을 다시 한 구간 하나. 원본 클립 기준 초 단위. */
 export type RetakeCandidate = {
@@ -184,11 +184,12 @@ export function applyRetakeChoices(
     total -= segmentDuration(last);
   }
 
+  return EditPlan.parse({ ...plan, timeline, captions: rebuildCaptions(plan, timeline, transcripts) });
+}
+
+/** 컷 구간이 바뀌었을 때 자막을 대본에서 다시 만든다. 계획에 저장된 용어 교정과 강조 단어는 유지한다. */
+export function rebuildCaptions(plan: EditPlan, timeline: TimelineSegment[], transcripts: Transcript[]): Caption[] {
   const hints = plan.captionHints;
   const fixed = transcripts.map((t) => (hints ? applyCorrections(t, hints.corrections) : t));
-  return EditPlan.parse({
-    ...plan,
-    timeline,
-    captions: withEmphasis(buildCaptions(fixed, timeline), hints?.emphasis ?? []),
-  });
+  return withEmphasis(buildCaptions(fixed, timeline), hints?.emphasis ?? []);
 }

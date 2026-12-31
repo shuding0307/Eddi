@@ -142,14 +142,14 @@ describe("자막 서체", () => {
       }
     }
     const caption = { text: "안녕하세요 오늘은 보조배터리" };
-    const pngs = (["pretendard", "black-han-sans", "jua"] as const).map((f) =>
+    const pngs = (["pretendard", "black-han-sans", "jua", "suit", "paperlogy", "s-core-dream", "neujot", "gamdasal"] as const).map((f) =>
       renderCaptionPng(caption, "clean", f).toString("base64"),
     );
-    expect(new Set(pngs).size).toBe(3);
+    expect(new Set(pngs).size).toBe(8);
   });
 
   it("한글 글리프가 있다(없으면 서로 다른 글자도 같은 두부 모양으로 그려진다)", () => {
-    for (const font of ["pretendard", "black-han-sans", "jua"] as const) {
+    for (const font of ["pretendard", "black-han-sans", "jua", "suit", "paperlogy", "s-core-dream", "neujot", "gamdasal"] as const) {
       const a = renderCaptionPng({ text: "가" }, "clean", font).toString("base64");
       const b = renderCaptionPng({ text: "힣" }, "clean", font).toString("base64");
       expect(a).not.toBe(b);

@@ -43,6 +43,7 @@ describe('createRenderJobAction', () => {
     form.set('durationSec', '15');
     form.set('speedUp', 'on');
     form.set('autoRotate', 'on');
+    form.set('autoProceed', 'on');
     form.set('captionPosition', 'top');
     form.set('captionFont', 'jua');
     form.set('cta', '구매 링크는 프로필에');
@@ -62,6 +63,7 @@ describe('createRenderJobAction', () => {
       durationSec: 15,
       speedUp: true,
       autoRotate: true,
+      autoProceed: true,
       captionPosition: 'top',
       captionFont: 'jua',
       hookText: '충전 끝판왕',
@@ -150,6 +152,73 @@ describe('createRenderJobAction', () => {
     expect(reviewed?.error).toBeUndefined();
     expect(reviewed?.status).toBe('done');
   });
+
+  it.skipIf(!hasFixtures)('자동 진행을 끄면 컷 확인 → 자막 확인에서 멈추고, 컷을 고치면 컷 편집본이 다시 만들어진다', async () => {
+    const { createRenderJobAction } = await import('./createRenderJob.action');
+    const { baseFile, getRenderJob, jobDir: jobDirOf, readPlanView } = await import('@/entities/render-job/server');
+    const { approveCutsAction, editCutsAction } = await import('@/features/review-cuts/api/reviewCuts.action');
+    const { approveCaptionsAction, editCaptionTextsAction } = await import(
+      '@/features/review-captions/api/reviewCaptions.action'
+    );
+
+    const waitFor = async (id: string, status: string) => {
+      let job = await getRenderJob(id);
+      for (let i = 0; i < 120 && job?.status !== status && job?.status !== 'failed'; i++) {
+        await new Promise((r) => setTimeout(r, 1000));
+        job = await getRenderJob(id);
+      }
+      expect(job?.error).toBeUndefined();
+      expect(job?.status).toBe(status);
+      return job!;
+    };
+
+    const form = new FormData();
+    form.set('type', 'product-demo');
+    form.set('description', '단계별 확인');
+    form.set('durationSec', '30');
+    form.set('autoRotate', 'on');
+    form.append('clips', await file('talk-landscape.mp4'));
+    form.append('clips', await file('demo-portrait.mp4'));
+    const redirected = await createRenderJobAction({}, form).catch((e: Error) => e.message);
+    const id = String(redirected).split('/').pop()!;
+
+    // 1단계: 컷 편집본(자막 없음)에서 멈춘다. 최종 영상은 아직 없다.
+    expect((await waitFor(id, 'review-cuts')).autoProceed).toBe(false);
+    expect(existsSync(baseFile(id))).toBe(true);
+    expect(existsSync(join(jobDirOf(id), 'out.mp4'))).toBe(false);
+    expect((await approveCaptionsAction(id)).ok).toBe(false); // 아직 자막 단계가 아님
+
+    const plan = await readPlanView(id);
+    expect(plan?.segments.length).toBeGreaterThanOrEqual(2);
+    const n = plan!.segments.length;
+
+    // 잘못된 구간 목록은 거절한다.
+    expect((await editCutsAction(id, [])).ok).toBe(false);
+    expect((await editCutsAction(id, [0, 0])).ok).toBe(false);
+    expect((await editCutsAction(id, [n])).ok).toBe(false);
+
+    // 마지막 구간을 빼면 계획이 바뀌고 컷 편집본이 다시 만들어져 review-cuts 로 돌아온다.
+    expect(await editCutsAction(id, Array.from({ length: n - 1 }, (_, i) => i))).toEqual({ ok: true });
+    await waitFor(id, 'review-cuts');
+    expect((await readPlanView(id))?.segments).toHaveLength(n - 1);
+
+    // 2단계: 컷을 확정하면 자막을 입힌 영상에서 멈춘다.
+    expect(await approveCutsAction(id)).toEqual({ ok: true });
+    await waitFor(id, 'review-captions');
+    expect(existsSync(join(jobDirOf(id), 'out.mp4'))).toBe(true);
+    expect((await approveCutsAction(id)).ok).toBe(false); // 이미 컷 단계가 지났다
+    expect((await editCaptionTextsAction(id, [])).ok).toBe(false);
+
+    // 자막이 있으면 고쳐 다시 입히고, 마지막에 완료하면 done.
+    const captions = (await readPlanView(id))?.captions ?? [];
+    if (captions.length > 0) {
+      expect(await editCaptionTextsAction(id, [{ index: 0, text: '고친 자막' }])).toEqual({ ok: true });
+      await waitFor(id, 'review-captions');
+      expect((await readPlanView(id))?.captions[0]?.text).toBe('고친 자막');
+    }
+    expect(await approveCaptionsAction(id)).toEqual({ ok: true });
+    expect((await getRenderJob(id))?.status).toBe('done');
+  }, 240_000);
 
   it('끝나지 않은 작업은 다시 편집하지 않고 그 작업 화면으로 돌려보낸다', async () => {
     const { createJob } = await import('@/entities/render-job/server');

@@ -1,11 +1,21 @@
 import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildOverlays } from "../src/compose.js";
-import { applyReview, planStage, readPlan, renderStage, runPipeline, stagePaths } from "../src/pipeline.js";
+import {
+  applyCaptionEdits,
+  applyCuts,
+  applyReview,
+  cutStage,
+  planStage,
+  readPlan,
+  renderStage,
+  runPipeline,
+  stagePaths,
+} from "../src/pipeline.js";
 import { EditPlan } from "../src/schema.js";
 import { makeFixtures } from "../scripts/make-fixtures.js";
 
@@ -180,4 +190,100 @@ describe.skipIf(process.platform !== "darwin")("runPipeline (mock providers)", (
     expect(needsFrames("product-demo", t(12))).toBe(false);
     expect(needsFrames("reaction", t(12))).toBe(true);
   });
+});
+
+describe.skipIf(process.platform !== "darwin")("단계별 확인 (컷 → 자막)", () => {
+  let dir: string;
+  let files: string[];
+
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "eddi-stages-"));
+    files = makeFixtures(join(dir, "src"));
+  }, 60_000);
+
+  const plan = (name: string) =>
+    planStage({ type: "product-demo", description: "", clipPaths: files, outPath: join(dir, name, "final.mp4") });
+
+  it("컷 편집본만 만들고, 자막 합성 때 그 영상을 다시 만들지 않는다", async () => {
+    const out = join(dir, "cut", "final.mp4");
+    const planned = await planStage({ type: "talking-head", description: "", clipPaths: [files[0]!], outPath: out });
+
+    const base = await cutStage(planned.plan, out);
+    expect(base).toBe(stagePaths(out).base);
+    expect(existsSync(base)).toBe(true);
+    expect(existsSync(out)).toBe(false);
+
+    const steps: string[] = [];
+    const composed: string[] = [];
+    await renderStage(planned.plan, out, {
+      reuseBase: true,
+      onStep: (s) => steps.push(s),
+      compose: async (_p, b, final) => {
+        composed.push(b, final);
+      },
+    });
+    expect(steps).toEqual(["compose"]);
+    expect(composed).toEqual([base, out]);
+  }, 120_000);
+
+  it("컷 편집본이 없으면 reuseBase 여도 컷 편집부터 한다", async () => {
+    const out = join(dir, "nobase", "final.mp4");
+    const planned = await planStage({ type: "talking-head", description: "", clipPaths: [files[0]!], outPath: out });
+    const steps: string[] = [];
+    await renderStage(planned.plan, out, { reuseBase: true, onStep: (s) => steps.push(s), compose: async () => {} });
+    expect(steps).toEqual(["edit", "compose"]);
+  }, 120_000);
+
+  it("구간을 지우고 순서를 바꾸면 계획에 반영하고 자막을 다시 만든다", async () => {
+    const out = join(dir, "cuts", "final.mp4");
+    const planned = await plan("cuts");
+    const n = planned.plan.timeline.length;
+    expect(n).toBeGreaterThanOrEqual(2);
+
+    const reversed = Array.from({ length: n }, (_, i) => n - 1 - i);
+    const next = await applyCuts(out, reversed);
+    expect(next.timeline).toEqual([...planned.plan.timeline].reverse());
+    expect((await readPlan(out)).timeline).toEqual(next.timeline);
+
+    const kept = await applyCuts(out, [0]);
+    expect(kept.timeline).toHaveLength(1);
+  }, 120_000);
+
+  it("컷을 그대로 두면 계획과 자막을 건드리지 않는다", async () => {
+    const out = join(dir, "same", "final.mp4");
+    const planned = await plan("same");
+    const identity = planned.plan.timeline.map((_, i) => i);
+    expect(await applyCuts(out, identity)).toEqual(planned.plan);
+  }, 120_000);
+
+  it("없는 구간·중복·빈 목록은 거절한다", async () => {
+    const out = join(dir, "bad", "final.mp4");
+    const planned = await plan("bad");
+    const n = planned.plan.timeline.length;
+    await expect(applyCuts(out, [])).rejects.toThrow("하나 이상");
+    await expect(applyCuts(out, [n])).rejects.toThrow("없습니다");
+    await expect(applyCuts(out, [0, 0])).rejects.toThrow("두 번");
+  }, 120_000);
+
+  it("자막 문구를 고치고 지운다", async () => {
+    const out = join(dir, "caps", "final.mp4");
+    const planned = await planStage({ type: "talking-head", description: "", clipPaths: [files[0]!], outPath: out });
+    // 모의 음성 인식은 자막을 만들지 않으므로 계획 파일에 자막을 직접 넣는다.
+    const captions = [
+      { start: 0, end: 1, text: "첫째" },
+      { start: 1, end: 2, text: "둘째" },
+      { start: 2, end: 3, text: "셋째" },
+    ];
+    writeFileSync(stagePaths(out).plan, JSON.stringify({ ...planned.plan, captions }));
+
+    const next = await applyCaptionEdits(out, [{ index: 0, text: "  새 문구  " }, { index: 1, remove: true }]);
+    expect(next.captions).toEqual([
+      { start: 0, end: 1, text: "새 문구" },
+      { start: 2, end: 3, text: "셋째" },
+    ]);
+    expect((await readPlan(out)).captions).toEqual(next.captions);
+
+    await expect(applyCaptionEdits(out, [{ index: 0, text: "   " }])).rejects.toThrow("비어");
+    await expect(applyCaptionEdits(out, [{ index: 99, text: "a" }])).rejects.toThrow("없습니다");
+  }, 120_000);
 });

@@ -1,13 +1,32 @@
 import type { VideoType } from '@/entities/video-type/@x/render-job';
 import type { CaptionFont, CaptionPosition } from '@/shared/config';
 
-export const RENDER_STATUSES = ['queued', 'running', 'review', 'done', 'failed', 'canceled'] as const;
+/**
+ * `review` 는 반복 테이크 선택, `review-cuts`·`review-captions` 는 단계별 확인(컷 → 자막)에서 사람을 기다리는 상태다.
+ * 자동 진행(`autoProceed`)이면 `review-*` 에서 멈추지 않고 `done` 까지 간다.
+ */
+export const RENDER_STATUSES = [
+  'queued',
+  'running',
+  'review',
+  'review-cuts',
+  'review-captions',
+  'done',
+  'failed',
+  'canceled',
+] as const;
 export type RenderStatus = (typeof RENDER_STATUSES)[number];
 
 export type RenderStep = 'analyze' | 'plan' | 'edit' | 'compose';
 
+/** 사람의 확인을 기다리는 상태인지 */
+export const isReviewStatus = (status: RenderStatus) =>
+  status === 'review' || status === 'review-cuts' || status === 'review-captions';
+
 export interface RenderJob {
   id: string;
+  /** 작업이 속한 프로젝트. 프로젝트가 생기기 전에 만든 작업은 없다 */
+  projectId?: string;
   type: VideoType;
   description: string;
   productName?: string;
@@ -19,6 +38,8 @@ export interface RenderJob {
   referenceNames?: string[];
   /** 사용자가 정한 영상 길이 상한(초) */
   durationSec: number;
+  /** 단계마다 멈추지 않고 완성본까지 자동으로 진행할지. 없으면(이전 작업) 자동 진행으로 본다 */
+  autoProceed?: boolean;
   /** 말 없는 시연 장면을 배속할지 (제품 시연) */
   speedUp: boolean;
   /** 옆으로 누운 가로 영상을 AI 로 확인해 세울지 */
@@ -74,4 +95,27 @@ export interface RetakeGroup {
 export interface ReviewState {
   groups: RetakeGroup[];
   choices: Record<string, number>;
+}
+
+/** 확인 화면에 보여 주는 편집 계획의 한 구간. `index` 는 계획의 타임라인 번호(0부터). */
+export interface PlanSegment {
+  index: number;
+  clipId: string;
+  start: number;
+  end: number;
+  speed?: number;
+  /** 이 구간 안에서 한 말(음성 인식 결과). 없으면 빈 문자열 */
+  text: string;
+}
+
+export interface PlanCaption {
+  index: number;
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface PlanView {
+  segments: PlanSegment[];
+  captions: PlanCaption[];
 }
