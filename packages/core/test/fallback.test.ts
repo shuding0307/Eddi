@@ -32,14 +32,27 @@ describe("speechSegments", () => {
       { start: 6, end: 6.3 },
       { start: 10, end: 20 },
     ]);
-    // 2~6, 6.3~10 은 0.3초 무음으로 이어지므로 패딩 후 하나로 합쳐진다.
-    expect(speechSegments(a)).toEqual([{ clipId: "a", start: 1.85, end: 10.15 }]);
+    // 2~6, 6.3~10 사이 0.3초 무음도 자른다 (여유 0.06 씩을 붙여도 0.18초 떨어져 있다).
+    expect(speechSegments(a)).toEqual([
+      { clipId: "a", start: 1.94, end: 6.06 },
+      { clipId: "a", start: 6.24, end: 10.06 },
+    ]);
+  });
+
+  it("merges only pauses too short to cut", () => {
+    const a = analysis("a", 20, [
+      { start: 0, end: 2 },
+      { start: 6, end: 6.2 },
+      { start: 10, end: 20 },
+    ]);
+    // 0.2초 쉼은 여유를 붙이면 0.08초만 남아 하나로 이어 둔다.
+    expect(speechSegments(a)).toEqual([{ clipId: "a", start: 1.94, end: 10.06 }]);
   });
 
   it("drops fragments shorter than the minimum", () => {
     const a = analysis("a", 10, [
       { start: 0, end: 4 },
-      { start: 4.2, end: 10 },
+      { start: 4.1, end: 10 },
     ]);
     expect(speechSegments(a)).toEqual([]);
   });

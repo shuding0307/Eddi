@@ -12,6 +12,13 @@ export const TARGET_LUFS = -14;
 
 const t = (n: number) => n.toFixed(3);
 
+/** 구간 이음새의 딱 소리를 막으려고 오디오 양끝을 0.01초씩 줄였다 키운다. */
+const EDGE_FADE_SEC = 0.01;
+function edgeFades(duration: number): string {
+  const d = Math.min(EDGE_FADE_SEC, duration / 2);
+  return `afade=t=in:d=${t(d)},afade=t=out:st=${t(Math.max(0, duration - d))}:d=${t(d)}`;
+}
+
 /** atempo 한 번은 0.5~2배만 받아서, 그 이상은 여러 번 이어 붙인다. */
 export function atempoChain(speed: number): string {
   const parts: string[] = [];
@@ -53,7 +60,7 @@ export function buildEditArgs(plan: EditPlan, outPath: string): string[] {
       filters.push(
         `[${i}:a]atrim=start=${t(seg.start)}:end=${t(seg.end)},asetpts=PTS-STARTPTS,` +
           (speed === 1 ? "" : `${atempoChain(speed)},`) +
-          `aresample=44100,aformat=channel_layouts=stereo[a${i}]`,
+          `aresample=44100,aformat=channel_layouts=stereo,${edgeFades(segmentDuration(seg))}[a${i}]`,
       );
     } else {
       filters.push(

@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { detectSilence, probeClip } from "./analyze.js";
+import { tightenPlan } from "./tighten.js";
 import { runEdit } from "./edit.js";
 import { MockFrameDescriber, MockOrientationDetector, MockPlanner, MockStt } from "./mocks.js";
 import { applyTurn } from "./orient.js";
@@ -190,6 +191,10 @@ export async function planStage(opts: PlanStageOptions): Promise<PlanStageResult
   let plan = template
     ? EditPlan.parse({ ...result.plan, template: { ...result.plan.template, ...template } })
     : result.plan;
+
+  // 말하는 영상은 AI 가 고른 구간 안에 남은 쉼도 걷어 낸다. 제품 시연은 말 없는 장면이 볼거리라 그대로 둔다.
+  const spoken = analyses.flatMap((a) => (a.transcript ? [a.transcript] : []));
+  if (type !== "product-demo") plan = tightenPlan(plan, analyses, spoken);
 
   // 같은 말을 여러 번 한 곳은 기본 선택(마지막 테이크)을 적용해 두고, 사람이 바꿀 수 있게 남긴다.
   const transcripts = analyses.flatMap((a) => (a.transcript ? [a.transcript] : []));

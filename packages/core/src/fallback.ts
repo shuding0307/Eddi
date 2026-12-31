@@ -11,10 +11,12 @@ import {
   type VideoType,
 } from "./schema.js";
 
-const PAD = 0.15;
-const MERGE_GAP = 0.4;
-const MIN_SEGMENT = 0.5;
-const MIN_SPEECH = 0.3;
+/** 말 앞뒤에 남기는 여유. 너무 줄이면 첫 글자가 잘린다. */
+const PAD = 0.06;
+/** 여유를 붙인 뒤에도 이 값 이상 떨어진 말 사이는 자른다(무음 약 0.22초부터). */
+const MERGE_GAP = 0.1;
+const MIN_SEGMENT = 0.25;
+const MIN_SPEECH = 0.15;
 const SILENT_CLIP_MAX = 5;
 /** 반응형: 가장 길게 말한 구간의 앞 3초를 맨 앞에 훅으로 둔다. */
 const HOOK_SEC = 3;
@@ -40,6 +42,14 @@ export function defaultTemplate(type: VideoType) {
 
 /** 말하는 구간만 남기되 앞뒤에 여유를 두고, 가까운 구간은 합친다. */
 export function speechSegments(analysis: ClipAnalysis): TimelineSegment[] {
+  const { clip } = analysis;
+  return speechRanges(analysis)
+    .filter((r) => r.end - r.start >= MIN_SEGMENT)
+    .map((r) => ({ clipId: clip.id, start: round(r.start), end: round(r.end) }));
+}
+
+/** 말하는 구간(앞뒤 여유 포함). 가까운 구간은 합치고, 너무 짧은 소리 조각은 버린다. */
+export function speechRanges(analysis: ClipAnalysis): { start: number; end: number }[] {
   const { clip, silence } = analysis;
   const padded = invertRanges(silence, clip.duration)
     .filter((r) => r.end - r.start >= MIN_SPEECH)
@@ -55,9 +65,7 @@ export function speechSegments(analysis: ClipAnalysis): TimelineSegment[] {
     else merged.push({ ...r });
   }
 
-  return merged
-    .filter((r) => r.end - r.start >= MIN_SEGMENT)
-    .map((r) => ({ clipId: clip.id, start: round(r.start), end: round(r.end) }));
+  return merged;
 }
 
 /**
