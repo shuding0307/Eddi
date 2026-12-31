@@ -4,7 +4,18 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { composeVideo } from "./compose.js";
 import { MAX_HOOK_CHARS } from "./claude/planner.js";
-import { applyReview, planStage, readPlan, renderStage, runPipeline, stagePaths } from "./pipeline.js";
+import {
+  type CaptionEdit,
+  applyCaptionEdits,
+  applyCuts,
+  applyReview,
+  cutStage,
+  planStage,
+  readPlan,
+  renderStage,
+  runPipeline,
+  stagePaths,
+} from "./pipeline.js";
 import { loadDotEnv } from "./env.js";
 import { addReference, createProject, loadProject, projectDefaults, removeReference, toPlannerGuide } from "./project.js";
 import { createProviders } from "./providers-select.js";
@@ -20,7 +31,10 @@ const USAGE = `사용법:
   eddi project remove-reference <폴더> <id>
   eddi project show <폴더>
   eddi review --choices '{"g1":0}' -o <out.mp4>   반복 테이크 선택을 계획에 반영한다
-  eddi render -o <out.mp4> [--style ..] [--caption-position ..] [--font ..]   저장된 계획대로 영상을 만든다
+  eddi cut -o <out.mp4>                              저장된 계획대로 자막 없는 컷 편집본(<out>.base.mp4)만 만든다 (컷 확인용)
+  eddi cuts --order '[0,2,1]' -o <out.mp4>           컷 확인 결과를 계획에 반영한다 (남길 구간 번호를 영상 순서대로, 빠진 번호는 지움)
+  eddi captions --edits '[{"index":0,"text":".."},{"index":3,"remove":true}]' -o <out.mp4>   자막 확인 결과를 계획에 반영한다
+  eddi render -o <out.mp4> [--reuse-base] [--style ..] [--caption-position ..] [--font ..]   저장된 계획대로 영상을 만든다 (--reuse-base: 컷 편집본이 있으면 자막 합성만)
 
 옵션:
   --type   영상 유형 (필수)
@@ -53,7 +67,7 @@ const fail = (message: string): number => {
 
 async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
-  if (command !== "run" && command !== "plan" && command !== "review" && command !== "render" && command !== "project") {
+  if (command !== "run" && command !== "plan" && command !== "review" && command !== "render" && command !== "cut" && command !== "cuts" && command !== "captions" && command !== "project") {
     console.error(USAGE);
     return command === undefined || command === "--help" ? 0 : 1;
   }
@@ -79,6 +93,9 @@ async function main(argv: string[]): Promise<number> {
       script: { type: "string" },
       "script-file": { type: "string" },
       choices: { type: "string" },
+      order: { type: "string" },
+      edits: { type: "string" },
+      "reuse-base": { type: "boolean", default: false },
       duration: { type: "string" },
       speed: { type: "string" },
       "no-auto-rotate": { type: "boolean", default: false },
@@ -124,10 +141,44 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
 
+  if (command === "cut") {
+    const base = await cutStage(await readPlan(outPath), outPath, { onStep: (step) => console.log(`[${step}]`) });
+    console.log(`컷 편집본: ${base}`);
+    return 0;
+  }
+
+  if (command === "cuts") {
+    let order: unknown;
+    try {
+      order = JSON.parse(values.order ?? "");
+    } catch {
+      return fail("--order 는 JSON 배열이어야 합니다. 예: '[0,2,1]'");
+    }
+    if (!Array.isArray(order) || !order.every((n) => typeof n === "number")) {
+      return fail("--order 는 구간 번호(숫자)의 배열이어야 합니다.");
+    }
+    const plan = await applyCuts(outPath, order as number[]);
+    console.log(`계획: ${stagePaths(outPath).plan} (구간 ${plan.timeline.length}개, 자막 ${plan.captions.length}개)`);
+    return 0;
+  }
+
+  if (command === "captions") {
+    let edits: unknown;
+    try {
+      edits = JSON.parse(values.edits ?? "");
+    } catch {
+      return fail("--edits 는 JSON 배열이어야 합니다. 예: '[{\"index\":0,\"text\":\"새 문구\"}]'");
+    }
+    if (!Array.isArray(edits)) return fail("--edits 는 JSON 배열이어야 합니다.");
+    const plan = await applyCaptionEdits(outPath, edits as CaptionEdit[]);
+    console.log(`계획: ${stagePaths(outPath).plan} (자막 ${plan.captions.length}개)`);
+    return 0;
+  }
+
   if (command === "render") {
     const saved = await readPlan(outPath);
     const plan = EditPlan.parse({ ...saved, template: { ...saved.template, ...template } });
-    await renderStage(plan, outPath, { compose, onStep: (step) => console.log(`[${step}]`) });
+    await renderStage(plan, outPath, { compose, reuseBase: values["reuse-base"], onStep: (step) => console.log(`[${step}]`) });
     console.log(`출력: ${outPath}`);
     return 0;
   }

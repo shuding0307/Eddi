@@ -25,13 +25,28 @@ import { createRenderJobAction, type CreateRenderJobState } from '../api/createR
 
 import { ClipPicker } from './ClipPicker';
 
+/** 프로젝트 안에서 만들 때 넘긴다. 영상 유형과 길이 기본값은 프로젝트를 따른다. */
+interface ProjectDefaults {
+  id: string;
+  type: VideoType;
+  maxDuration?: number;
+}
+
+interface Props {
+  project?: ProjectDefaults;
+}
+
 const INITIAL: CreateRenderJobState = {};
 const inputClass =
   'w-full rounded-lg border border-ink/20 bg-white px-3 py-2.5 text-sm outline-none focus:border-ink';
 
-export function CreateRenderJobForm() {
+export function CreateRenderJobForm({ project }: Props) {
   const [state, formAction, isPending] = useActionState(createRenderJobAction, INITIAL);
-  const [type, setType] = useState<VideoType | undefined>();
+  const [type, setType] = useState<VideoType | undefined>(project?.type);
+  const defaultDuration =
+    project?.maxDuration && (DURATION_OPTIONS as readonly number[]).includes(project.maxDuration)
+      ? project.maxDuration
+      : DEFAULT_DURATION_SEC;
   const errors = state.fieldErrors ?? {};
 
   // 서버 액션 `action=` 은 제출 뒤 폼을 비운다. 검증 오류 때 입력(특히 클립)이 사라지지 않게 직접 제출한다.
@@ -43,6 +58,10 @@ export function CreateRenderJobForm() {
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-8">
+      {project && <input type="hidden" name="projectId" value={project.id} />}
+      {project ? (
+        <input type="hidden" name="type" value={project.type} />
+      ) : (
       <Field label="1. 영상 유형" error={errors.type}>
         <div className="grid gap-3 sm:grid-cols-3">
           {VIDEO_TYPES.map((id) => (
@@ -60,6 +79,7 @@ export function CreateRenderJobForm() {
           ))}
         </div>
       </Field>
+      )}
 
       <Field
         label="2. 클립 올리기"
@@ -107,7 +127,7 @@ export function CreateRenderJobForm() {
                 type="radio"
                 name="durationSec"
                 value={sec}
-                defaultChecked={sec === DEFAULT_DURATION_SEC}
+                defaultChecked={sec === defaultDuration}
                 className="peer sr-only"
               />
               <span className="inline-flex h-10 min-w-16 items-center justify-center rounded-lg border border-ink/20 bg-white px-4 text-sm font-semibold peer-checked:border-ink peer-checked:bg-ink peer-checked:text-paper">
@@ -164,6 +184,15 @@ export function CreateRenderJobForm() {
             옆으로 누운 가로 영상은 세로로 세우기
             <span className="block text-xs text-ink/60">
               휴대폰을 옆으로 들고 찍어 화면이 누워 있으면 AI 가 확인해서 돌려 줘요.
+            </span>
+          </span>
+        </label>
+        <label className="flex items-start gap-3 text-sm">
+          <input type="checkbox" name="autoProceed" className="mt-0.5 size-4 accent-ink" />
+          <span>
+            확인 없이 끝까지 자동으로 진행
+            <span className="block text-xs text-ink/60">
+              끄면 컷 편집 → 자막 순서로 단계마다 멈춰서 확인하고 고칠 수 있어요. 켜면 완성본까지 한 번에 만들어요.
             </span>
           </span>
         </label>

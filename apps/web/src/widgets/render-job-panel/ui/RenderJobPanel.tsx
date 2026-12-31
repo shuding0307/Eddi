@@ -7,6 +7,8 @@ import { VIDEO_TYPE_INFO } from '@/entities/video-type';
 import { CancelButton } from '@/features/cancel-render-job';
 import { ReviewRetakes } from '@/features/confirm-review';
 import { CaptionControl } from '@/features/edit-caption';
+import { ReviewCaptions } from '@/features/review-captions';
+import { ReviewCuts } from '@/features/review-cuts';
 import { RetryForm } from '@/features/retry-render-job';
 import { JobProgress, useRenderJobPolling } from '@/features/track-render-job';
 import { CAPTION_FONT_LABEL, CAPTION_POSITION_LABEL } from '@/shared/config';
@@ -22,6 +24,11 @@ export function RenderJobPanel({ initialJob }: Props) {
 
   return (
     <div className="flex flex-col gap-5">
+      {job.projectId && (
+        <Link href={`/projects/${job.projectId}`} className="text-xs text-ink/60 hover:text-ink">
+          ← 프로젝트로 돌아가기
+        </Link>
+      )}
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-xl font-bold">{VIDEO_TYPE_INFO[job.type].label} 편집</h1>
         <JobStatusBadge status={job.status} />
@@ -38,6 +45,7 @@ export function RenderJobPanel({ initialJob }: Props) {
         {job.prompt && <span className="text-xs text-ink/70">AI 요청: {job.prompt}</span>}
         <span className="text-xs text-ink/50">
           길이 최대 {job.durationSec}초
+          {job.autoProceed === false ? ' · 단계별 확인' : ' · 자동 진행'}
           {job.speedUp && ' · 시연 장면 배속'}
           {job.autoRotate && ' · 누운 영상 자동 회전'}
           {` · 자막 ${CAPTION_FONT_LABEL[job.captionFont]} / ${CAPTION_POSITION_LABEL[job.captionPosition]}`}
@@ -62,6 +70,22 @@ export function RenderJobPanel({ initialJob }: Props) {
       )}
 
       {job.status === 'review' && <ReviewRetakes job={job} onConfirmed={() => void refresh()} />}
+
+      {job.status === 'review-cuts' && <ReviewCuts job={job} onChanged={() => void refresh()} />}
+
+      {job.status === 'review-captions' && (
+        <div className="flex flex-col gap-4">
+          <video
+            key={job.finishedAt}
+            src={`/api/jobs/${job.id}/video?v=${encodeURIComponent(job.finishedAt ?? '')}`}
+            controls
+            playsInline
+            className="mx-auto aspect-[9/16] max-h-[60vh] rounded-xl bg-black"
+          />
+          <ReviewCaptions job={job} onChanged={() => void refresh()} />
+          <CaptionControl job={job} onChanged={() => void refresh()} />
+        </div>
+      )}
 
       {job.status === 'canceled' && (
         <Card className="text-sm text-ink/70">
