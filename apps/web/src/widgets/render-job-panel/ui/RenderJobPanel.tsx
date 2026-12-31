@@ -46,7 +46,7 @@ export function RenderJobPanel({ initialJob }: Props) {
         <span className="text-xs text-ink/50">
           길이 최대 {job.durationSec}초
           {job.autoProceed === false ? ' · 단계별 확인' : ' · 자동 진행'}
-          {job.speedUp && ' · 시연 장면 배속'}
+          {job.speedUp && ' · 배속 허용'}
           {job.autoRotate && ' · 누운 영상 자동 회전'}
           {` · 자막 ${CAPTION_FONT_LABEL[job.captionFont]} / ${CAPTION_POSITION_LABEL[job.captionPosition]}`}
         </span>

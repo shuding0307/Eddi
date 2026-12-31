@@ -50,7 +50,7 @@ const USAGE = `사용법:
   --prompt 다시 편집할 때 AI 에게 하는 추가 요청 (예: "후킹 문구는 ... 로")
   --caption-position  자막 세로 위치 (${CaptionPosition.options.join(" | ")}, 기본 bottom)
   --duration 영상 길이 상한(초, 5~${MAX_DURATION_SEC}, 기본 ${MAX_DURATION_SEC})
-  --speed  제품 시연의 말 없는 장면 배속: auto | off (기본: 제품 시연만 auto)
+  --speed  배속 허용: auto | off (기본 auto). 말 없는 시연 장면은 빠르게, 길이 상한을 넘으면 말하는 구간도 최대 1.3배속으로 담는다
   --no-auto-rotate  옆으로 누운 가로 영상을 AI 로 확인해 세우는 기능 끄기
   -o       출력 파일 (기본: out.mp4)
 
