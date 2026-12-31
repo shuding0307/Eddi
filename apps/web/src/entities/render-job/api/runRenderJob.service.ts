@@ -1,11 +1,19 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { join } from 'node:path';
+import { readFile, writeFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 
 import { parseCliLine } from '../model/parseCliOutput';
-import { type RenderJob, isReviewStatus } from '../model/types';
+import {
+  type JobVersion,
+  type RenderJob,
+  type ReviseNote,
+  type ReviseResult,
+  isReviewStatus,
+} from '../model/types';
 import { readJob, updateJob } from './jobStore.service';
-import { outputFile, projectDir, repoRoot, scriptFile } from './paths';
+import { notesFile, outputFile, projectDir, repoRoot, revisionFile, scriptFile } from './paths';
+import { restoreVersionFiles, saveVersionFiles } from './versionStore.service';
 
 /**
  * `packages/core` 의 CLI 를 자식 프로세스로 돌려 작업을 처리한다. 기다리지 않고 바로 돌아온다.
@@ -33,6 +41,8 @@ function enqueue<T>(jobId: string, task: () => Promise<T>): Promise<T | undefine
 /** 실행 중인 자식 프로세스. 개발 서버가 모듈을 다시 불러와도 취소할 수 있게 globalThis 에 둔다. */
 const g = globalThis as typeof globalThis & { __eddiProcs?: Map<string, ChildProcess> };
 const procs = (g.__eddiProcs ??= new Map<string, ChildProcess>());
+/** 수정 반영을 취소해 끝낸 프로세스. 작업이 `canceled` 가 아니어도 그 출력·종료를 무시한다. */
+const stopped = new WeakSet<ChildProcess>();
 
 /** 취소된 작업은 늦게 도착한 출력·종료 처리가 상태를 되돌리지 못하게 막는다. */
 async function patch(jobId: string, changes: Partial<RenderJob>): Promise<RenderJob | undefined> {
@@ -47,7 +57,13 @@ const fail = (jobId: string, error: string) =>
 const isCanceled = async (jobId: string) => (await readJob(jobId))?.status === 'canceled';
 
 /** CLI 하위 명령 하나를 실행한다. 출력 줄은 작업 상태에 반영하고, 끝나면 `onExit` 를 부른다. */
-function runCli(jobId: string, command: string, args: string[], onExit: (code: number | null) => void): void {
+function runCli(
+  jobId: string,
+  command: string,
+  args: string[],
+  onExit: (code: number | null) => void,
+  onFail: (error: string) => unknown = (error) => fail(jobId, error),
+): void {
   const root = repoRoot();
   const child = spawn(
     process.execPath,
@@ -58,6 +74,7 @@ function runCli(jobId: string, command: string, args: string[], onExit: (code: n
   procs.set(jobId, child);
 
   createInterface({ input: child.stdout }).on('line', (line) => {
+    if (stopped.has(child)) return;
     const parsed = parseCliLine(line);
     if (!parsed) return;
     const { note, ...changes } = parsed;
@@ -72,14 +89,15 @@ function runCli(jobId: string, command: string, args: string[], onExit: (code: n
     stderr = (stderr + d.toString()).slice(-2000);
   });
 
-  child.on('error', (err) => void fail(jobId, err.message));
+  child.on('error', (err) => void onFail(err.message));
   child.on('close', (code) => {
     if (procs.get(jobId) === child) procs.delete(jobId);
     // 출력 줄 처리가 모두 끝난 뒤에 다음 단계를 정한다. 취소된 작업은 아무것도 이어가지 않는다.
     void enqueue(jobId, async () => {
-      if (await isCanceled(jobId)) return;
+      if (stopped.has(child) || (await isCanceled(jobId))) return;
       if (code === 0) onExit(code);
-      else await fail(jobId, stderr.trim() || `종료 코드 ${code}`);
+      // onFail 은 스스로 작업 순서(enqueue)를 잡으므로 여기서 기다리지 않는다.
+      else void onFail(stderr.trim() || `종료 코드 ${code}`);
     });
   });
 }
@@ -92,13 +110,16 @@ interface RenderOptions {
   reuseBase?: boolean;
   /** 끝나면 `done` 대신 `review-captions` 에서 사람의 확인을 기다린다 */
   review?: boolean;
+  /** 렌더가 끝난 뒤 `done` 으로 바꾸기 전에 덧붙일 변경 */
+  onDone?: () => Promise<Partial<RenderJob>>;
+  onFail?: (error: string) => unknown;
 }
 
 /**
  * 컷 편집(배속 포함) + 자막·카드 합성. 저장된 계획을 읽으므로 자막 위치만 바꿔 다시 돌릴 수도 있다.
  * 돌아오는 Promise 는 `running` 상태가 기록된 뒤에 끝난다(화면이 곧바로 새 상태를 읽도록).
  */
-function render(job: RenderJob, { reuseBase = false, review = false }: RenderOptions = {}): Promise<unknown> {
+function render(job: RenderJob, { reuseBase = false, review = false, onDone, onFail }: RenderOptions = {}): Promise<unknown> {
   const started = enqueue(job.id, () =>
     patch(job.id, {
       status: 'running',
@@ -117,13 +138,15 @@ function render(job: RenderJob, { reuseBase = false, review = false }: RenderOpt
       ...(reuseBase ? ['--reuse-base'] : []),
     ],
     () =>
-      void enqueue(job.id, () =>
+      void enqueue(job.id, async () =>
         patch(job.id, {
+          ...(await onDone?.()),
           status: review ? 'review-captions' : 'done',
           step: undefined,
           finishedAt: new Date().toISOString(),
         }),
       ),
+    onFail,
   );
   return started;
 }
@@ -231,6 +254,118 @@ export async function approveCaptions(jobId: string): Promise<void> {
   await enqueue(jobId, () => patch(jobId, { status: 'done', finishedAt: new Date().toISOString() }));
 }
 
+const now = () => new Date().toISOString();
+
+/** 새 버전을 만들지 못했거나 취소했을 때 직전 버전의 영상·계획으로 되돌리고 `done` 으로 둔다. */
+async function rollback(jobId: string, reviseError?: string): Promise<void> {
+  const job = await readJob(jobId);
+  const last = job?.versions?.at(-1);
+  if (!job?.revising || !last) return;
+  const restored = await restoreVersionFiles(jobId, last.n);
+  await updateJob(jobId, {
+    ...restored,
+    status: 'done',
+    step: undefined,
+    revising: false,
+    reviseError,
+    finishedAt: now(),
+  });
+}
+
+interface RevisionFile {
+  results: ReviseResult[];
+  changed: boolean;
+  timelineChanged: boolean;
+  captionPosition: RenderJob['captionPosition'];
+  captionFont: RenderJob['captionFont'];
+}
+
+/**
+ * 완성 영상에 표시한 수정 요청을 반영해 새 버전을 만든다. AI 가 편집 계획을 고친 뒤(`revise`) 다시 렌더한다.
+ * 실패하면 직전 버전이 그대로 남는다. 완료 상태가 아니면 false.
+ */
+export async function reviseJob(jobId: string, notes: ReviseNote[]): Promise<boolean> {
+  // 확인과 상태 변경을 한 번에 해 두 번 눌러도 한 번만 돈다.
+  const job = await enqueue(jobId, async () => {
+    const current = await readJob(jobId);
+    if (!current || current.status !== 'done') return undefined;
+    const versions: JobVersion[] = current.versions ?? [
+      { n: 1, createdAt: current.finishedAt ?? current.createdAt, results: [] },
+    ];
+    // 버전을 만든 뒤 서체·위치를 바꿨을 수 있으므로 지금 상태를 마지막 버전에 다시 남긴다.
+    await saveVersionFiles(jobId, versions.at(-1)!.n);
+    await writeFile(notesFile(jobId), JSON.stringify(notes));
+    return updateJob(jobId, {
+      versions,
+      revising: true,
+      reviseError: undefined,
+      status: 'running',
+      step: 'plan',
+      error: undefined,
+    });
+  });
+  if (!job) return false;
+
+  const onFail = (error: string) => {
+    console.error(error);
+    return enqueue(jobId, () => rollback(jobId, '수정을 반영하지 못했어요. 잠시 뒤 다시 시도해 주세요'));
+  };
+
+  const addVersion = async (revision: RevisionFile): Promise<Partial<RenderJob>> => {
+    const versions = (await readJob(jobId))!.versions!;
+    const n = versions.at(-1)!.n + 1;
+    await saveVersionFiles(jobId, n);
+    return { versions: [...versions, { n, createdAt: now(), results: revision.results }], revising: false };
+  };
+
+  runCli(
+    jobId,
+    'revise',
+    ['-o', outputFile(jobId), '--notes', await readFile(notesFile(jobId), 'utf8')],
+    () =>
+      void (async () => {
+        const revision = JSON.parse(await readFile(revisionFile(jobId), 'utf8')) as RevisionFile;
+        if (!revision.changed) {
+          const reasons = revision.results.map((r) => `"${r.text}": ${r.message}`).join('\n');
+          await enqueue(jobId, () => rollback(jobId, reasons));
+          return;
+        }
+        const { captionPosition, captionFont } = revision;
+        const next = await enqueue(jobId, () => patch(jobId, { captionPosition, captionFont }));
+        if (!next?.revising) return;
+        await render(next, {
+          reuseBase: !revision.timelineChanged,
+          onDone: () => addVersion(revision),
+          onFail,
+        });
+      })().catch((err: unknown) => onFail(String(err))),
+    onFail,
+  );
+  return true;
+}
+
+/** 이전 버전의 영상·계획으로 되돌린다. 이력은 남기고 새 버전으로 쌓는다. */
+export async function restoreVersion(jobId: string, n: number): Promise<boolean> {
+  const done = await enqueue(jobId, async () => {
+    const job = await readJob(jobId);
+    const versions = job?.versions;
+    if (!job || job.status !== 'done' || !versions?.some((v) => v.n === n)) return false;
+    const next = versions.at(-1)!.n + 1;
+    if (n === next - 1) return false;
+    await saveVersionFiles(jobId, next - 1);
+    const restored = await restoreVersionFiles(jobId, n);
+    await saveVersionFiles(jobId, next);
+    await updateJob(jobId, {
+      ...restored,
+      versions: [...versions, { n: next, createdAt: now(), results: [], restoredFrom: n }],
+      reviseError: undefined,
+      finishedAt: now(),
+    });
+    return true;
+  });
+  return done ?? false;
+}
+
 /**
  * 대기·편집 중이거나 검토를 기다리는 작업을 취소한다. 상태를 먼저 `canceled` 로 바꿔 두고 실행 중인 프로세스를 끝내므로,
  * 늦게 도착한 출력이나 종료 처리가 상태를 되돌리지 못한다. 취소할 수 없는 상태면 false.
@@ -239,7 +374,14 @@ export async function cancelRenderJob(jobId: string): Promise<boolean> {
   const canceled = await enqueue(jobId, async () => {
     const job = await readJob(jobId);
     if (!job || (job.status !== 'queued' && job.status !== 'running' && !isReviewStatus(job.status))) return false;
-    await updateJob(jobId, { status: 'canceled', step: undefined, finishedAt: new Date().toISOString() });
+    const running = procs.get(jobId);
+    // 수정 반영 중의 취소는 작업을 버리지 않고 직전 버전으로 돌아간다.
+    if (job.revising) {
+      if (running) stopped.add(running);
+      await rollback(jobId);
+    } else {
+      await updateJob(jobId, { status: 'canceled', step: undefined, finishedAt: new Date().toISOString() });
+    }
     return true;
   });
   if (!canceled) return false;

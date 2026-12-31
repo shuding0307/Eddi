@@ -18,6 +18,7 @@ import type {
 } from "./providers.js";
 import { type ScriptMatch, alignScript, captionsForTimeline, splitScript } from "./script.js";
 import { prepareReferences } from "./references.js";
+import { type ReviseNote, type ReviserProvider, type Revision, annotatedFrame, revisePlan } from "./revise.js";
 import { type RetakeGroup, applyRetakeChoices, detectRetakes } from "./retakes.js";
 import { EditPlan, MAX_DURATION_SEC, type Template, type VideoType } from "./schema.js";
 import { dropSilentWords } from "./transcript.js";
@@ -84,6 +85,8 @@ export function stagePaths(outPath: string) {
     /** 대본이 있을 때 줄마다 영상에서 찾은 결과. 컷을 고쳐도 자막을 대본 그대로 다시 만들려고 둔다. */
     script: `${base}.script.json`,
     base: `${base}.base.mp4`,
+    /** 마지막 수정 요청의 반영 결과 */
+    revision: `${base}.revision.json`,
   };
 }
 
@@ -313,6 +316,24 @@ export async function applyCaptionEdits(outPath: string, edits: CaptionEdit[]): 
   const next = EditPlan.parse({ ...plan, captions: captions.filter((_, i) => !removed.has(i)) });
   await writeFile(paths.plan, JSON.stringify(next, null, 2));
   return next;
+}
+
+/**
+ * 완성 영상(`outPath`)에 표시한 수정 요청을 계획에 반영한다. 계획과 반영 결과 파일을 쓰고 영상은 만들지 않는다.
+ */
+export async function reviseStage(outPath: string, notes: ReviseNote[], reviser: ReviserProvider): Promise<Revision> {
+  const paths = stagePaths(outPath);
+  const plan = await readPlan(outPath);
+  const frames = await Promise.all(notes.map((n) => annotatedFrame(outPath, n)));
+  const revision = await revisePlan(reviser, { plan, notes, frames });
+  if (revision.changed) await writeFile(paths.plan, JSON.stringify(revision.plan, null, 2));
+  const { results, changed, timelineChanged } = revision;
+  const { captionPosition = "bottom", captionFont = "pretendard" } = revision.plan.template;
+  await writeFile(
+    paths.revision,
+    JSON.stringify({ results, changed, timelineChanged, captionPosition, captionFont }, null, 2),
+  );
+  return revision;
 }
 
 export async function readPlan(outPath: string): Promise<EditPlan> {

@@ -78,6 +78,37 @@ describe('createRenderJobAction', () => {
     }
     expect(job?.error).toBeUndefined();
     expect(job?.status).toBe('done');
+
+    // 완성 영상에 수정 요청 → 새 버전 → 이전 버전으로 되돌리기
+    const { reviseJob, restoreVersion, versionVideo } = await import('@/entities/render-job/server');
+    const settle = async () => {
+      for (let i = 0; i < 120; i++) {
+        job = await getRenderJob(id);
+        if (job?.status === 'done') return;
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    };
+    const plan = async () => JSON.parse(await readFile(join(jobDirOf(id), 'out.plan.json'), 'utf8'));
+    const before = await plan();
+
+    expect(await reviseJob(id, [{ time: 1, text: '후킹 문구 키워 줘' }])).toBe(true);
+    await settle();
+    expect(job?.reviseError).toBeUndefined();
+    expect(job?.versions?.map((v) => v.n)).toEqual([1, 2]);
+    expect(job?.versions?.at(-1)?.results[0]).toMatchObject({ applied: true });
+    expect((await plan()).template.hookScale).toBeGreaterThan(1);
+    expect(existsSync(versionVideo(id, 1)) && existsSync(versionVideo(id, 2))).toBe(true);
+
+    // 반영할 것이 없으면 버전을 만들지 않고 이유를 알린다
+    expect(await reviseJob(id, [{ time: 1, text: '배경음 깔아 줘' }])).toBe(true);
+    await settle();
+    expect(job?.versions).toHaveLength(2);
+    expect(job?.reviseError).toContain('배경음');
+
+    expect(await restoreVersion(id, 1)).toBe(true);
+    job = await getRenderJob(id);
+    expect(job?.versions?.at(-1)).toMatchObject({ n: 3, restoredFrom: 1 });
+    expect((await plan()).template).toEqual(before.template);
     expect(job?.planSource).toBeDefined();
     expect(existsSync(outputFile(id))).toBe(true);
 

@@ -15,7 +15,15 @@ export {
   saveScript,
   updateJob,
 } from './api/jobStore.service';
-export { baseFile, clipFile, jobDir, outputFile, referencesDir, scriptFile } from './api/paths';
+export {
+  baseFile,
+  clipFile,
+  jobDir,
+  outputFile,
+  referencesDir,
+  scriptFile,
+  versionVideo,
+} from './api/paths';
 export {
   approveCaptions,
   approveCuts,
@@ -24,6 +32,8 @@ export {
   editCaptionTexts,
   editCuts,
   rerenderJob,
+  restoreVersion,
+  reviseJob,
   startRenderJob,
 } from './api/runRenderJob.service';
 export type { CaptionTextEdit } from './api/runRenderJob.service';

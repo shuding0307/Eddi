@@ -63,6 +63,11 @@ export const Template = z.object({
   captionPosition: CaptionPosition.optional(),
   /** 자막·카드 서체. 생략하면 pretendard. */
   captionFont: CaptionFont.optional(),
+  /** 자막·후킹 문구 크기 배율(생략하면 1)과 세로 이동(px, 아래가 +). 수정 요청으로 바뀐다. */
+  captionScale: z.number().min(0.6).max(1.6).optional(),
+  captionOffsetY: z.number().int().min(-600).max(600).optional(),
+  hookScale: z.number().min(0.6).max(1.6).optional(),
+  hookOffsetY: z.number().int().min(-600).max(600).optional(),
   /** 영상 첫 장면 위에 크게 띄우는 후킹 문구. 생략하면 없음. */
   hookText: z.string().optional(),
   productName: z.string().optional(),

@@ -13,12 +13,14 @@ import {
   planStage,
   readPlan,
   renderStage,
+  reviseStage,
   runPipeline,
   stagePaths,
 } from "./pipeline.js";
 import { loadDotEnv } from "./env.js";
 import { addReference, createProject, loadProject, projectDefaults, removeReference, toPlannerGuide } from "./project.js";
 import { createProviders } from "./providers-select.js";
+import { ReviseNotes } from "./revise.js";
 import { CaptionFont, CaptionPosition, EditPlan, MAX_DURATION_SEC, SubtitleStyle, VideoType } from "./schema.js";
 
 loadDotEnv();
@@ -34,6 +36,7 @@ const USAGE = `사용법:
   eddi cut -o <out.mp4>                              저장된 계획대로 자막 없는 컷 편집본(<out>.base.mp4)만 만든다 (컷 확인용)
   eddi cuts --order '[0,2,1]' -o <out.mp4>           컷 확인 결과를 계획에 반영한다 (남길 구간 번호를 영상 순서대로, 빠진 번호는 지움)
   eddi captions --edits '[{"index":0,"text":".."},{"index":3,"remove":true}]' -o <out.mp4>   자막 확인 결과를 계획에 반영한다
+  eddi revise -o <out.mp4> --notes '[{"time":3,"text":"자막 키워 줘","circle":{"x":0.5,"y":0.77,"r":0.1}}]'   완성 영상에 표시한 수정 요청을 계획에 반영한다
   eddi render -o <out.mp4> [--reuse-base] [--style ..] [--caption-position ..] [--font ..]   저장된 계획대로 영상을 만든다 (--reuse-base: 컷 편집본이 있으면 자막 합성만)
 
 옵션:
@@ -67,7 +70,7 @@ const fail = (message: string): number => {
 
 async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
-  if (command !== "run" && command !== "plan" && command !== "review" && command !== "render" && command !== "cut" && command !== "cuts" && command !== "captions" && command !== "project") {
+  if (command !== "run" && command !== "plan" && command !== "review" && command !== "render" && command !== "cut" && command !== "cuts" && command !== "captions" && command !== "revise" && command !== "project") {
     console.error(USAGE);
     return command === undefined || command === "--help" ? 0 : 1;
   }
@@ -95,6 +98,7 @@ async function main(argv: string[]): Promise<number> {
       choices: { type: "string" },
       order: { type: "string" },
       edits: { type: "string" },
+      notes: { type: "string" },
       "reuse-base": { type: "boolean", default: false },
       duration: { type: "string" },
       speed: { type: "string" },
@@ -172,6 +176,24 @@ async function main(argv: string[]): Promise<number> {
     if (!Array.isArray(edits)) return fail("--edits 는 JSON 배열이어야 합니다.");
     const plan = await applyCaptionEdits(outPath, edits as CaptionEdit[]);
     console.log(`계획: ${stagePaths(outPath).plan} (자막 ${plan.captions.length}개)`);
+    return 0;
+  }
+
+  if (command === "revise") {
+    let notes;
+    try {
+      notes = ReviseNotes.parse(JSON.parse(values.notes ?? ""));
+    } catch {
+      return fail("--notes 는 { time, text, circle? } 의 JSON 배열이어야 합니다.");
+    }
+    const providers = createProviders();
+    console.log(`AI: ${providers.label} / STT: ${providers.sttLabel}`);
+    const { results } = await reviseStage(outPath, notes, providers.reviser);
+    for (const r of results) console.log(`${r.applied ? "반영" : "반영 안 됨"}: ${r.text} — ${r.message}`);
+    if (providers.meter) {
+      const t = providers.meter.total();
+      console.log(`토큰: 입력 ${t.inputTokens} / 출력 ${t.outputTokens} (호출 ${t.calls}회)`);
+    }
     return 0;
   }
 

@@ -7,6 +7,8 @@ import {
   createUsageMeter,
 } from "./claude/client.js";
 import { ClaudePlanner } from "./claude/planner.js";
+import { ClaudeReviser } from "./claude/reviser.js";
+import { MockReviser, type ReviserProvider } from "./revise.js";
 import { DEFAULT_WHISPER_MODEL, WhisperCppStt, whisperCppAvailable } from "./stt/whisper-cpp.js";
 import {
   DEFAULT_GEMINI_MODEL,
@@ -18,6 +20,7 @@ import { GeminiFrameDescriber } from "./gemini/frames.js";
 import { GeminiOrientationDetector } from "./gemini/orientation.js";
 import { GeminiPlanner } from "./gemini/planner.js";
 import { GeminiReferenceAnalyzer } from "./gemini/reference.js";
+import { GeminiReviser } from "./gemini/reviser.js";
 import {
   MockFrameDescriber,
   MockOrientationDetector,
@@ -43,6 +46,8 @@ export type ProviderSet = {
   orientation: OrientationDetector;
   /** 레퍼런스 영상 분석. 영상을 볼 수 있는 Gemini 만 서술 요약을 만들고, 나머지는 측정값만 남긴다. */
   referenceAnalyzer: ReferenceAnalyzer;
+  /** 화면에 표시한 수정 요청을 반영한다 */
+  reviser: ReviserProvider;
   stt: SttProvider;
   sttLabel: string;
   meter?: UsageMeter;
@@ -73,6 +78,7 @@ export function createProviders(
       kind: "gemini",
       label: `gemini (${model})`,
       planner: new GeminiPlanner(opts),
+      reviser: new GeminiReviser(opts),
       describer: new GeminiFrameDescriber(opts),
       orientation: new GeminiOrientationDetector(opts),
       referenceAnalyzer: new GeminiReferenceAnalyzer(opts),
@@ -86,6 +92,7 @@ export function createProviders(
       kind: "mock",
       label: "mock (GEMINI_API_KEY·ANTHROPIC_API_KEY 없음)",
       planner: new MockPlanner(),
+      reviser: new MockReviser(),
       describer: new MockFrameDescriber(),
       orientation: new MockOrientationDetector(),
       referenceAnalyzer: new MockReferenceAnalyzer(),
@@ -101,6 +108,7 @@ export function createProviders(
     kind: "claude",
     label: `claude (${model})`,
     planner: new ClaudePlanner(opts),
+    reviser: new ClaudeReviser(opts),
     describer: new ClaudeFrameDescriber(opts),
     orientation: new MockOrientationDetector(),
     referenceAnalyzer: new MockReferenceAnalyzer(),

@@ -23,6 +23,31 @@ export type RenderStep = 'analyze' | 'plan' | 'edit' | 'compose';
 export const isReviewStatus = (status: RenderStatus) =>
   status === 'review' || status === 'review-cuts' || status === 'review-captions';
 
+/** 화면에 표시한 수정 요청 하나. 동그라미 좌표는 화면 크기에 대한 비율(반지름은 화면 너비 기준). */
+export interface ReviseNote {
+  time: number;
+  text: string;
+  circle?: { x: number; y: number; r: number };
+}
+
+/** 요청 하나가 어떻게 반영됐는지 */
+export interface ReviseResult {
+  time: number;
+  text: string;
+  applied: boolean;
+  message: string;
+}
+
+/** 쌓인 버전 하나. 첫 완성본이 v1 이다. */
+export interface JobVersion {
+  n: number;
+  createdAt: string;
+  /** 이 버전을 만든 수정 요청. v1 과 되돌린 버전은 빈 배열 */
+  results: ReviseResult[];
+  /** 이전 버전으로 되돌려 만든 버전이면 그 번호 */
+  restoredFrom?: number;
+}
+
 export interface RenderJob {
   id: string;
   /** 작업이 속한 프로젝트. 프로젝트가 생기기 전에 만든 작업은 없다 */
@@ -50,6 +75,12 @@ export interface RenderJob {
   captionFont: CaptionFont;
   status: RenderStatus;
   step?: RenderStep;
+  /** 수정 요청을 반영한 적이 있으면 버전 목록(오래된 것부터). 마지막이 지금 영상이다 */
+  versions?: JobVersion[];
+  /** 수정 요청을 반영하는 중인지. 실패하거나 취소하면 직전 버전으로 돌아간다 */
+  revising?: boolean;
+  /** 마지막 수정 요청이 새 버전을 만들지 못했을 때 알려 줄 말 */
+  reviseError?: string;
   createdAt: string;
   finishedAt?: string;
   /** 편집 계획을 AI 가 냈는지, 규칙 기반으로 되돌아갔는지 */
