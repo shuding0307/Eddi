@@ -291,10 +291,13 @@ describe.skipIf(process.platform !== "darwin")("with generated clips", () => {
     const create: ClaudeCreate = async (req) => {
       if (!req.output_config?.format) return reply("설명 요약");
       const body = JSON.parse(userText(req).split("\n\n")[1]!) as {
-        clips: { id: string; speechRanges: { start: number; end: number }[] }[];
+        clips: { id: string; duration: number; speechRanges: { start: number; end: number }[] }[];
       };
+      // 말이 없는 클립도 빼지 않고 앞 4초를 쓴다(올린 클립은 다 써야 한다).
       const timeline = body.clips.flatMap((c) =>
-        c.speechRanges.slice(0, 1).map((r) => ({ clipId: c.id, start: r.start, end: Math.min(r.end, r.start + 4), speed: 1 })),
+        c.speechRanges.length > 0
+          ? c.speechRanges.slice(0, 1).map((r) => ({ clipId: c.id, start: r.start, end: Math.min(r.end, r.start + 4), speed: 1 }))
+          : [{ clipId: c.id, start: 0, end: Math.min(c.duration, 4), speed: 1 }],
       );
       return reply(output({ timeline, corrections: [], emphasis: [], productName: "스마트 보조배터리" }));
     };

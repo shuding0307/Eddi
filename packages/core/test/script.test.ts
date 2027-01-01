@@ -4,7 +4,8 @@ import { fallbackPlan } from "../src/fallback.js";
 import { planWithFallback } from "../src/plan.js";
 import type { ClipAnalysis, PlannerInput, Transcript } from "../src/providers.js";
 import { EditPlan } from "../src/schema.js";
-import { alignScript, buildScriptCaptions, scriptIssues, scriptTimeline, splitScript } from "../src/script.js";
+import { alignScript, buildScriptCaptions, fitScriptToDuration, scriptIssues, scriptTimeline, splitScript } from "../src/script.js";
+import { tightenPlan } from "../src/tighten.js";
 
 /** 문장마다 [시작, 글]. 단어당 0.3초, 문장 사이는 1초 이상 쉰다. */
 function transcript(clipId: string, sentences: [number, string][]): Transcript {
@@ -181,5 +182,46 @@ describe("대본이 있는 계획", () => {
     expect(result.source).toBe("planner");
     expect(result.attempts).toBe(2);
     expect(seen[1]?.join(" ")).toContain("대본 순서와 다르다");
+  });
+});
+
+describe("대본 내용은 하나도 덜어 내지 않는다", () => {
+  const clip = { id: "clip1", path: "c.mp4", duration: 20, width: 1080, height: 1920, rotation: 0, hasAudio: true };
+  const analysis: ClipAnalysis = { clip, silence: [], transcript: t1 };
+  const script = alignScript(SCRIPT, [t1], durations);
+
+  it("길이 상한을 넘으면 줄을 자르지 않고 배속으로 담는다", () => {
+    const base = { type: "talking-head" as const, description: "", analyses: [analysis], script };
+    const natural = fallbackPlan({ ...base, maxDuration: 60 });
+    const total = natural.timeline.reduce((n, seg) => n + (seg.end - seg.start), 0);
+
+    const fast = fallbackPlan({ ...base, maxDuration: Math.floor(total / 1.3), allowSpeedUp: true });
+    expect(fast.timeline.map((seg) => Math.round(seg.start))).toEqual([12, 16, 0]);
+    expect(fast.timeline.every((seg) => (seg.speed ?? 1) > 1)).toBe(true);
+    expect(fast.captions.map((c) => c.text).join(" ")).toContain("충전 속도도 아주 빠릅니다.");
+  });
+
+  it("배속으로도 못 담거나 배속이 꺼져 있으면 이유를 알리는 오류를 낸다", () => {
+    const tl = [{ clipId: "clip1", start: 0, end: 30 }];
+    expect(() => fitScriptToDuration(tl, 10, true)).toThrow("대본 내용이 30초");
+    expect(() => fitScriptToDuration(tl, 25, false)).toThrow("배속을 켜면");
+    expect(fitScriptToDuration(tl, 30, false)).toBe(tl);
+  });
+
+  it("쉼을 걷어 내도 자막은 음성 인식 글자가 아니라 대본 문장이다", () => {
+    const plan = EditPlan.parse({
+      version: 1,
+      type: "talking-head",
+      description: "",
+      clips: [clip],
+      timeline: [{ clipId: "clip1", start: 11.9, end: 17.5 }],
+      captions: [],
+      template: { id: "t", subtitleStyle: "clean" },
+    });
+    const withSilence: ClipAnalysis = { ...analysis, silence: [{ start: 14, end: 15.5 }] };
+    const next = tightenPlan(plan, [withSilence], [t1], script);
+    expect(next.timeline.length).toBeGreaterThan(1);
+    const text = next.captions.map((c) => c.text).join(" ");
+    expect(text).toContain("소개할게요.");
   });
 });

@@ -1,5 +1,5 @@
 import type { Transcript } from "./providers.js";
-import { similarity } from "./retakes.js";
+import { rebuildCaptions, similarity } from "./retakes.js";
 import { transcriptLines } from "./transcript.js";
 import { type Caption, type EditPlan, type TimelineSegment, segmentDuration } from "./schema.js";
 
@@ -26,7 +26,7 @@ export type ScriptMatch = {
 
 /** 이 점수 이상이면 대본 줄을 영상에서 찾은 것으로 본다. */
 export const MIN_MATCH = 0.35;
-/** 이 점수 이상이면 확실히 말한 줄이다. 편집에서 빠졌는지 검증할 때 쓴다. */
+/** 확실히 말한 줄의 점수. */
 export const STRONG_MATCH = 0.5;
 
 const LINE_GAP = 0.5;
@@ -184,6 +184,38 @@ export function buildScriptCaptions(
 }
 
 /**
+ * 컷 구간이 바뀌었을 때 자막을 다시 만든다. 대본이 있으면 음성 인식 결과 대신 대본 문장으로 만들어
+ * 컷을 고치거나 쉼을 걷어 내도 자막이 대본 그대로 남게 한다.
+ */
+export function captionsForTimeline(
+  plan: EditPlan,
+  timeline: TimelineSegment[],
+  transcripts: Transcript[],
+  matches?: ScriptMatch[],
+): Caption[] {
+  return matches?.some((m) => m.matched)
+    ? buildScriptCaptions(timeline, matches, transcripts)
+    : rebuildCaptions(plan, timeline, transcripts);
+}
+
+/** 대본 내용이 길이 상한 안에 다 들어가도록 배속으로만 맞춘다(줄을 덜어 내지 않는다). 안 되면 이유를 알리는 오류. */
+export const SCRIPT_MAX_SPEEDUP = 1.5;
+export function fitScriptToDuration(timeline: TimelineSegment[], maxDuration: number, allowSpeedUp: boolean): TimelineSegment[] {
+  const total = timeline.reduce((n, s) => n + segmentDuration(s), 0);
+  if (total <= maxDuration + 1e-6) return timeline;
+  const need = total / maxDuration;
+  if (!allowSpeedUp || need > SCRIPT_MAX_SPEEDUP) {
+    const hint = allowSpeedUp
+      ? `최대 ${SCRIPT_MAX_SPEEDUP}배속으로도 못 담아요`
+      : `배속을 켜면 최대 ${SCRIPT_MAX_SPEEDUP}배속까지 담을 수 있어요`;
+    throw new Error(
+      `대본 내용이 ${total.toFixed(0)}초라서 영상 길이 상한 ${maxDuration}초를 넘어요. ${hint}. 길이를 늘리거나 대본을 줄여 주세요`,
+    );
+  }
+  return timeline.map((s) => ({ ...s, speed: Math.ceil((s.speed ?? 1) * need * 100) / 100 }));
+}
+
+/**
  * 대본대로 편집됐는지 확인한다: 확실히 말한 줄이 편집에서 빠지지 않았는지, 줄 순서가 대본과 같은지.
  * 모델이 대본을 무시하면 이 피드백으로 다시 만들게 한다.
  */
@@ -191,7 +223,7 @@ export function scriptIssues(plan: EditPlan, matches: ScriptMatch[]): string[] {
   const issues: string[] = [];
   const covered: { index: number; at: number }[] = [];
   for (const m of matches) {
-    const strong = m.candidates.filter((c) => c.score >= STRONG_MATCH && c.score >= (m.candidates[0]?.score ?? 0) - 0.15);
+    const strong = m.candidates.filter((c) => c.score >= MIN_MATCH && c.score >= (m.candidates[0]?.score ?? 0) - 0.15);
     if (strong.length === 0) continue;
     // 후보 중 하나(다른 테이크 포함)라도 절반 이상 쓰였으면 말한 줄이 들어간 것으로 본다.
     let at = -1;

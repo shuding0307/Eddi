@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { atempoChain, buildEditArgs } from "../src/edit.js";
-import { buildCaptions, dropEvenly, fallbackPlan, spreadSegments } from "../src/fallback.js";
+import { FIT_MAX_SPEEDUP, buildCaptions, dropEvenly, fallbackPlan, fitToDuration, spreadSegments } from "../src/fallback.js";
 import { GeminiOrientationDetector } from "../src/gemini/orientation.js";
 import type { GeminiRequest, GeminiResponse } from "../src/gemini/client.js";
 import { applyTurn, turnFilter } from "../src/orient.js";
@@ -385,5 +385,90 @@ describe("유형과 상관없이 긴 클립은 전체에서 쓴다", () => {
       expect(typeIssues(make(type, 20)).some((m) => m.includes("골고루"))).toBe(true);
     }
     expect(typeIssues(make("talking-head", 60)).some((m) => m.includes("골고루"))).toBe(false);
+  });
+});
+
+describe("fitToDuration (올린 클립을 최대한 다 쓰기)", () => {
+  const seg = (clipId: string, start: number, end: number, speed?: number) => ({
+    clipId,
+    start,
+    end,
+    ...(speed ? { speed } : {}),
+  });
+  const total = (segs: { start: number; end: number; speed?: number }[]) =>
+    segs.reduce((n, s) => n + (s.end - s.start) / (s.speed ?? 1), 0);
+
+  it("상한 안이면 그대로 둔다", () => {
+    const segs = [seg("a", 0, 5), seg("b", 0, 5)];
+    expect(fitToDuration(segs, 10, true)).toBe(segs);
+  });
+
+  it("조금 넘으면 모든 구간을 같은 비율로 배속해서 하나도 덜어 내지 않는다", () => {
+    const segs = [seg("a", 0, 10), seg("b", 0, 10), seg("c", 0, 10)];
+    const fit = fitToDuration(segs, 25, true);
+    expect(fit).toHaveLength(3);
+    expect(fit.every((s) => s.speed! > 1 && s.speed! <= FIT_MAX_SPEEDUP)).toBe(true);
+    expect(total(fit)).toBeLessThanOrEqual(25 + 1e-6);
+  });
+
+  it("이미 배속인 구간은 곱하고, 배속을 끄면 쓰지 않는다", () => {
+    expect(fitToDuration([seg("a", 0, 20, 2), seg("b", 0, 12)], 20, true)[0]!.speed).toBeGreaterThan(2);
+    expect(fitToDuration([seg("a", 0, 10), seg("b", 0, 10)], 15, false).every((s) => s.speed === undefined)).toBe(true);
+  });
+
+  it("배속으로도 모자라면 구간이 많은 클립에서 덜고, 클립마다 하나는 남긴다", () => {
+    const segs = [seg("a", 0, 6), seg("a", 10, 16), seg("a", 20, 26), seg("a", 30, 36), seg("b", 0, 6), seg("c", 0, 6)];
+    const fit = fitToDuration(segs, 14, true);
+    expect(new Set(fit.map((s) => s.clipId))).toEqual(new Set(["a", "b", "c"]));
+    expect(fit[0]).toEqual(expect.objectContaining({ clipId: "a", start: 0 }));
+    expect(total(fit)).toBeLessThanOrEqual(14 + 1e-6);
+  });
+
+  it("클립마다 구간 하나뿐이어도 클립을 빼지 않고 같은 비율로 줄인다", () => {
+    const segs = [seg("a", 0, 20), seg("b", 0, 20), seg("c", 0, 20)];
+    const fit = fitToDuration(segs, 15, false);
+    expect(fit.map((s) => s.clipId)).toEqual(["a", "b", "c"]);
+    expect(total(fit)).toBeLessThanOrEqual(15 + 1e-6);
+  });
+});
+
+describe("올린 클립 전부 쓰기 (기본 계획과 검증)", () => {
+  const talk = (id: string, seconds: number): ClipAnalysis => ({
+    clip: { ...clip(id, seconds), hasAudio: true },
+    silence: [],
+  });
+
+  it("말하는 클립이 길이 상한을 넘어도 모든 클립이 들어가고, 배속을 켜면 구간을 덜지 않는다", () => {
+    const analyses = [talk("a", 20), talk("b", 20), talk("c", 20)];
+    const base = { type: "talking-head" as const, description: "", analyses, maxDuration: 50 };
+
+    const fast = fallbackPlan({ ...base, allowSpeedUp: true });
+    expect(new Set(fast.timeline.map((s) => s.clipId))).toEqual(new Set(["a", "b", "c"]));
+    expect(timelineDuration(fast.timeline)).toBeLessThanOrEqual(50 + 1e-6);
+    expect(fast.timeline.every((s) => (s.speed ?? 1) <= FIT_MAX_SPEEDUP + 1e-9)).toBe(true);
+    expect(fast.timeline.some((s) => (s.speed ?? 1) > 1)).toBe(true);
+
+    const slow = fallbackPlan({ ...base, allowSpeedUp: false });
+    expect(new Set(slow.timeline.map((s) => s.clipId))).toEqual(new Set(["a", "b", "c"]));
+    expect(slow.timeline.every((s) => s.speed === undefined)).toBe(true);
+    expect(timelineDuration(slow.timeline)).toBeLessThanOrEqual(50 + 1e-6);
+  });
+
+  it("AI 계획이 클립을 통째로 빼면 피드백을 준다 (말 없는 토킹헤드 클립은 제외)", () => {
+    const analyses = [talk("a", 10), talk("b", 10), { clip: clip("c", 10), silence: [{ start: 0, end: 10 }] } as ClipAnalysis];
+    const plan = (type: "talking-head" | "product-demo") =>
+      EditPlan.parse({
+        version: 1,
+        type,
+        description: "",
+        clips: analyses.map((a) => a.clip),
+        timeline: [{ clipId: "a", start: 0, end: 5 }],
+        captions: [],
+        template: { id: "t", subtitleStyle: "clean" },
+      });
+    const th = typeIssues(plan("talking-head"), { analyses });
+    expect(th.some((m) => m.startsWith("b:"))).toBe(true);
+    expect(th.some((m) => m.startsWith("c:"))).toBe(false);
+    expect(typeIssues(plan("product-demo"), { analyses }).some((m) => m.startsWith("c:"))).toBe(true);
   });
 });

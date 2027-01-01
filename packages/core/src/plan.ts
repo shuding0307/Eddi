@@ -1,5 +1,5 @@
 import { isDemoClip } from "./demo.js";
-import { fallbackPlan } from "./fallback.js";
+import { fallbackPlan, speechRanges } from "./fallback.js";
 import type { ClipAnalysis, PlannerInput, PlannerProvider } from "./providers.js";
 import { type ScriptMatch, scriptIssues } from "./script.js";
 import { EditPlan, segmentDuration } from "./schema.js";
@@ -16,7 +16,7 @@ export function typeIssues(plan: EditPlan, ctx?: IssueContext): string[] {
   const scripted = Boolean(ctx?.script?.some((m) => m.matched));
   // 대본이 정한 영상은 대본에 있는 말만 쓰므로 클립 전체에서 고르게 쓰라는 규칙을 적용하지 않는다.
   if (!(scripted && plan.type === "talking-head")) issues.push(...coverageIssues(plan));
-  if (ctx) issues.push(...demoSpeedIssues(plan, ctx));
+  if (ctx) issues.push(...demoSpeedIssues(plan, ctx), ...unusedClipIssues(plan, ctx));
   if (ctx?.script && scripted) issues.push(...scriptIssues(plan, ctx.script));
   return issues;
 }
@@ -37,6 +37,15 @@ function demoSpeedIssues(plan: EditPlan, ctx: IssueContext): string[] {
     }
   }
   return issues;
+}
+
+/** 올린 클립이 통째로 빠졌는지 확인한다. 말이 전혀 없는 토킹헤드 클립은 쓸 곳이 없으므로 제외한다. */
+function unusedClipIssues(plan: EditPlan, ctx: IssueContext): string[] {
+  const used = new Set(plan.timeline.map((s) => s.clipId));
+  return ctx.analyses
+    .filter((a) => !used.has(a.clip.id))
+    .filter((a) => plan.type !== "talking-head" || speechRanges(a).length > 0)
+    .map((a) => `${a.clip.id}: 올린 클립이 통째로 빠졌다. 모든 클립에서 최소 한 구간은 써라 (길이가 모자라면 구간을 줄이거나 배속해라)`);
 }
 
 /** 유형과 상관없이: 긴 클립의 앞부분만 쓰고 끝내지 않았는지 확인한다. */

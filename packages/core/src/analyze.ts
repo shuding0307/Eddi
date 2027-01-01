@@ -62,6 +62,9 @@ export async function probeClip(path: string, id?: string): Promise<Clip> {
   };
 }
 
+/** 이보다 짧은 쉼은 무음으로 보지 않는다. 숨 고르는 틈까지 잘라 템포를 빠르게 하려고 0.25초로 둔다. */
+export const MIN_SILENCE_SEC = 0.25;
+
 export function parseSilence(stderr: string, duration: number): SilenceRange[] {
   const ranges: SilenceRange[] = [];
   let start: number | undefined;
@@ -89,7 +92,7 @@ export async function detectSilence(
   opts: { noiseDb?: number; minDuration?: number } = {},
 ): Promise<SilenceRange[]> {
   if (!clip.hasAudio) return [{ start: 0, end: clip.duration }];
-  const { noiseDb = -35, minDuration = 0.5 } = opts;
+  const { noiseDb = -35, minDuration = MIN_SILENCE_SEC } = opts;
   const { stderr } = await run(
     "ffmpeg",
     [

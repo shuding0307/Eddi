@@ -1,20 +1,23 @@
 import { invertRanges } from "./analyze.js";
 import { isDemoClip } from "./demo.js";
-import { buildScriptCaptions, scriptTimeline } from "./script.js";
+import { buildScriptCaptions, fitScriptToDuration, scriptTimeline } from "./script.js";
 import type { ClipAnalysis, PlannerInput, Transcript } from "./providers.js";
 import {
   type Caption,
   EditPlan,
+  MAX_SPEED,
   type SubtitleStyle,
   type TimelineSegment,
   segmentDuration,
   type VideoType,
 } from "./schema.js";
 
-const PAD = 0.15;
-const MERGE_GAP = 0.4;
-const MIN_SEGMENT = 0.5;
-const MIN_SPEECH = 0.3;
+/** 말 앞뒤에 남기는 여유. 너무 줄이면 첫 글자가 잘린다. */
+const PAD = 0.06;
+/** 여유를 붙인 뒤에도 이 값 이상 떨어진 말 사이는 자른다(무음 약 0.22초부터). */
+const MERGE_GAP = 0.1;
+const MIN_SEGMENT = 0.25;
+const MIN_SPEECH = 0.15;
 const SILENT_CLIP_MAX = 5;
 /** 반응형: 가장 길게 말한 구간의 앞 3초를 맨 앞에 훅으로 둔다. */
 const HOOK_SEC = 3;
@@ -40,6 +43,14 @@ export function defaultTemplate(type: VideoType) {
 
 /** 말하는 구간만 남기되 앞뒤에 여유를 두고, 가까운 구간은 합친다. */
 export function speechSegments(analysis: ClipAnalysis): TimelineSegment[] {
+  const { clip } = analysis;
+  return speechRanges(analysis)
+    .filter((r) => r.end - r.start >= MIN_SEGMENT)
+    .map((r) => ({ clipId: clip.id, start: round(r.start), end: round(r.end) }));
+}
+
+/** 말하는 구간(앞뒤 여유 포함). 가까운 구간은 합치고, 너무 짧은 소리 조각은 버린다. */
+export function speechRanges(analysis: ClipAnalysis): { start: number; end: number }[] {
   const { clip, silence } = analysis;
   const padded = invertRanges(silence, clip.duration)
     .filter((r) => r.end - r.start >= MIN_SPEECH)
@@ -55,9 +66,7 @@ export function speechSegments(analysis: ClipAnalysis): TimelineSegment[] {
     else merged.push({ ...r });
   }
 
-  return merged
-    .filter((r) => r.end - r.start >= MIN_SEGMENT)
-    .map((r) => ({ clipId: clip.id, start: round(r.start), end: round(r.end) }));
+  return merged;
 }
 
 /**
@@ -105,6 +114,54 @@ export function dropEvenly(timeline: TimelineSegment[], maxDuration: number): Ti
     if (total(picked) <= maxDuration) return picked;
   }
   return timeline;
+}
+
+/** 길이가 모자랄 때 말하는 구간을 빠르게 해서 담는 한계 배속. 이보다 빠르면 말이 알아듣기 어렵다. */
+export const FIT_MAX_SPEEDUP = 1.3;
+const MIN_PIECE = 0.25;
+const ceil2 = (n: number) => Math.ceil(n * 100) / 100;
+const totalOf = (segs: TimelineSegment[]) => segs.reduce((n, s) => n + segmentDuration(s), 0);
+
+/**
+ * 총 길이를 상한 안에 맞춘다. 올린 클립을 가능한 한 다 쓰도록 순서가 있다.
+ *  1. 배속이 켜져 있으면 모든 구간을 같은 비율로 빠르게 한다(최대 FIT_MAX_SPEEDUP 배, 이미 배속인 구간은 곱한다).
+ *  2. 그래도 넘으면 구간을 덜어 내되, 클립마다 구간을 하나는 남기고 처음·끝 구간은 지키며 구간이 많은 클립에서 가장 짧은 것부터 뺀다.
+ *  3. 그래도 넘으면 남은 구간을 같은 비율로 줄인다(클립을 통째로 빼지 않는다).
+ */
+export function fitToDuration(timeline: TimelineSegment[], maxDuration: number, allowSpeedUp = false): TimelineSegment[] {
+  let segs = timeline;
+  if (totalOf(segs) <= maxDuration + 1e-6) return segs;
+
+  if (allowSpeedUp) {
+    const m = Math.min(FIT_MAX_SPEEDUP, totalOf(segs) / maxDuration);
+    segs = segs.map((s) => ({ ...s, speed: Math.min(MAX_SPEED, ceil2((s.speed ?? 1) * m)) }));
+    if (totalOf(segs) <= maxDuration + 1e-6) return segs;
+  }
+
+  const first = segs[0];
+  const last = segs[segs.length - 1];
+  let kept = [...segs];
+  while (totalOf(kept) > maxDuration + 1e-6) {
+    const counts = new Map<string, number>();
+    for (const s of kept) counts.set(s.clipId, (counts.get(s.clipId) ?? 0) + 1);
+    const victims = kept
+      .filter((s) => s !== first && s !== last && (counts.get(s.clipId) ?? 0) > 1)
+      .sort(
+        (a, b) =>
+          (counts.get(b.clipId) ?? 0) - (counts.get(a.clipId) ?? 0) || segmentDuration(a) - segmentDuration(b),
+      );
+    const victim = victims[0];
+    if (!victim) break;
+    kept = kept.filter((s) => s !== victim);
+  }
+
+  const total = totalOf(kept);
+  if (total <= maxDuration + 1e-6) return kept;
+  const ratio = maxDuration / total;
+  return kept.map((s) => {
+    const len = s.end - s.start;
+    return len * ratio < MIN_PIECE ? s : { ...s, end: round(s.start + len * ratio) };
+  });
 }
 
 /** 편집 타임라인 기준으로 자막을 만든다. 구간 밖 단어는 버린다. */
@@ -179,7 +236,8 @@ export function fallbackPlan(input: PlannerInput): EditPlan {
   // 대본이 있고 영상에서 찾은 줄이 있으면 대본 순서대로 편집한다(AI 없이도).
   const scripted = input.script?.some((m) => m.matched) ? scriptTimeline(input.script) : [];
   if (input.script && scripted.length > 0) {
-    const capped = capToDuration(scripted, maxDuration);
+    // 대본 내용은 하나도 덜어 내지 않는다. 길이가 넘으면 배속으로 담고, 그래도 안 되면 이유를 알린다.
+    const capped = fitScriptToDuration(scripted, maxDuration, Boolean(allowSpeedUp));
     const transcripts = analyses.flatMap((a) => (a.transcript ? [a.transcript] : []));
     return EditPlan.parse({
       version: 1 as const,
@@ -243,8 +301,8 @@ export function fallbackPlan(input: PlannerInput): EditPlan {
     timeline = [{ clipId: first.id, start: 0, end: round(Math.min(first.duration, maxDuration)) }];
   }
 
-  // 상한을 넘으면 뒤를 자르지 않고 구간을 고르게 덜어 낸다(긴 영상도 처음부터 끝까지 쓰이게).
-  const fitted = dropEvenly(timeline, maxDuration);
+  // 상한을 넘으면 배속으로 먼저 담고, 그래도 넘을 때만 구간을 덜어 낸다(모든 클립이 쓰이게).
+  const fitted = fitToDuration(timeline, maxDuration, allowSpeedUp);
   const capped = capToDuration(fitted, maxDuration);
 
   const transcripts = analyses.flatMap((a) => (a.transcript ? [a.transcript] : []));

@@ -10,6 +10,7 @@ import { CaptionControl } from '@/features/edit-caption';
 import { ReviewCaptions } from '@/features/review-captions';
 import { ReviewCuts } from '@/features/review-cuts';
 import { RetryForm } from '@/features/retry-render-job';
+import { ReviseVideo } from '@/features/revise-video';
 import { JobProgress, useRenderJobPolling } from '@/features/track-render-job';
 import { CAPTION_FONT_LABEL, CAPTION_POSITION_LABEL } from '@/shared/config';
 import { Card } from '@/shared/ui';
@@ -46,7 +47,7 @@ export function RenderJobPanel({ initialJob }: Props) {
         <span className="text-xs text-ink/50">
           길이 최대 {job.durationSec}초
           {job.autoProceed === false ? ' · 단계별 확인' : ' · 자동 진행'}
-          {job.speedUp && ' · 시연 장면 배속'}
+          {job.speedUp && ' · 배속 허용'}
           {job.autoRotate && ' · 누운 영상 자동 회전'}
           {` · 자막 ${CAPTION_FONT_LABEL[job.captionFont]} / ${CAPTION_POSITION_LABEL[job.captionPosition]}`}
         </span>
@@ -64,7 +65,11 @@ export function RenderJobPanel({ initialJob }: Props) {
 
       {job.status !== 'done' && job.status !== 'failed' && job.status !== 'canceled' && (
         <Card className="flex flex-col gap-4">
-          <JobProgress job={job} />
+          {job.revising ? (
+            <p className="animate-pulse text-sm font-semibold">수정 요청을 반영해 새 버전을 만드는 중이에요…</p>
+          ) : (
+            <JobProgress job={job} />
+          )}
           <CancelButton jobId={job.id} onCanceled={() => void refresh()} />
         </Card>
       )}
@@ -101,24 +106,9 @@ export function RenderJobPanel({ initialJob }: Props) {
         </Card>
       )}
 
-      {(job.status === 'done' || job.status === 'failed' || job.status === 'canceled') && (
-        <Card className="flex flex-col gap-4">
-          <RetryForm jobId={job.id} initialPrompt={job.prompt} initialHook={job.hookText} referenceCount={job.referenceNames?.length ?? 0} initialScript={job.script} />
-          <Link href="/" className="self-start text-sm font-semibold underline underline-offset-4">
-            새로 만들기
-          </Link>
-        </Card>
-      )}
-
       {job.status === 'done' && (
         <div className="flex flex-col gap-3">
-          <video
-            key={job.finishedAt}
-            src={`/api/jobs/${job.id}/video?v=${encodeURIComponent(job.finishedAt ?? '')}`}
-            controls
-            playsInline
-            className="mx-auto aspect-[9/16] max-h-[70vh] rounded-xl bg-black"
-          />
+          <ReviseVideo job={job} onChanged={() => void refresh()} />
           <CaptionControl job={job} onChanged={() => void refresh()} />
           <a
             href={`/api/jobs/${job.id}/video?download=1`}
@@ -134,6 +124,15 @@ export function RenderJobPanel({ initialJob }: Props) {
                 : null}
           </p>
         </div>
+      )}
+
+      {(job.status === 'done' || job.status === 'failed' || job.status === 'canceled') && (
+        <Card className="flex flex-col gap-4">
+          <RetryForm jobId={job.id} initialPrompt={job.prompt} initialHook={job.hookText} referenceCount={job.referenceNames?.length ?? 0} initialScript={job.script} />
+          <Link href="/" className="self-start text-sm font-semibold underline underline-offset-4">
+            새로 만들기
+          </Link>
+        </Card>
       )}
     </div>
   );

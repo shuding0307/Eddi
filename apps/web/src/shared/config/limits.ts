@@ -31,3 +31,7 @@ export const MAX_HOOK_LENGTH = 30;
 
 export const MAX_REFERENCES = 4;
 export const MAX_REFERENCE_MB = 8;
+
+/** 수정 요청: 한 번에 보낼 수 있는 수와 한 줄 길이 (core 의 MAX_NOTES·MAX_NOTE_CHARS 와 같아야 한다) */
+export const MAX_REVISE_NOTES = 10;
+export const MAX_NOTE_CHARS = 200;
