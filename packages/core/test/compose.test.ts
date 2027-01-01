@@ -54,13 +54,13 @@ describe("buildOverlayArgs", () => {
     const args = buildOverlayArgs(
       "base.mp4",
       [
-        { png: "a.png", start: 1, end: 2.5, y: 1260, height: 420 },
+        { png: "a.png", start: 1, end: 2.5, y: 1040, height: 420 },
         { png: "b.png", start: 3, end: 4, y: 760, height: 420 },
       ],
       "out.mp4",
     );
     const graph = args[args.indexOf("-filter_complex") + 1]!;
-    expect(graph).toContain("[0:v][1:v]overlay=0:1260:enable='between(t,1.000,2.500)'[v1]");
+    expect(graph).toContain("[0:v][1:v]overlay=0:1040:enable='between(t,1.000,2.500)'[v1]");
     expect(graph).toContain("[v1][2:v]overlay=0:760:enable='between(t,3.000,4.000)'[v2]");
     expect(args).toContain("[v2]");
     expect(args.at(-1)).toBe("out.mp4");
@@ -118,8 +118,8 @@ describe.skipIf(process.platform !== "darwin")("composeVideo", () => {
   });
 
   it("draws the caption only while it is active", async () => {
-    const during = await frameDiff(base, out, 2, 1260, 1680);
-    const after = await frameDiff(base, out, 4, 1260, 1680);
+    const during = await frameDiff(base, out, 2, 1200, 1460);
+    const after = await frameDiff(base, out, 4, 1200, 1460);
     expect(during).toBeGreaterThan(3000);
     expect(after).toBeLessThan(100);
   });
@@ -186,5 +186,45 @@ describe("후킹 문구", () => {
     const top = await buildOverlays(plan("talking-head", "top"), { workDir: join(dir, "c") });
     expect(top[0]!.y).toBe(HOOK_Y.top);
     expect(Math.abs(HOOK_Y.top - CAPTION_Y.top)).toBeGreaterThan(400);
+  });
+});
+
+describe("세이프존", () => {
+  async function opaqueX(png: Buffer): Promise<[number, number]> {
+    const img = await loadImage(png);
+    const c = createCanvas(img.width, img.height);
+    const ctx = c.getContext("2d");
+    ctx.drawImage(img, 0, 0);
+    const data = ctx.getImageData(0, 0, img.width, img.height).data;
+    let min = img.width;
+    let max = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3]! === 0) continue;
+      const x = (i / 4) % img.width;
+      min = Math.min(min, x);
+      max = Math.max(max, x);
+    }
+    return [min, max];
+  }
+  const long = "안녕하세요 오늘은 정말 긴 자막으로 세이프존 안에 들어오는지 확인해 봅니다 보조배터리";
+
+  it.each(["clean", "bold-highlight", "box"] as const)("아래 자막(%s)은 오른쪽 170 을 비운다", async (style) => {
+    const [min, max] = await opaqueX(renderCaptionPng({ text: long }, style, "pretendard", "lower"));
+    expect(max).toBeLessThanOrEqual(1080 - 170);
+    expect(min).toBeGreaterThanOrEqual(35);
+  });
+
+  it.each(["clean", "bold-highlight", "box"] as const)("위·가운데 자막(%s)은 좌우 35 를 비운다", async (style) => {
+    const [min, max] = await opaqueX(renderCaptionPng({ text: long }, style, "pretendard", "upper"));
+    expect(min).toBeGreaterThanOrEqual(35);
+    expect(max).toBeLessThanOrEqual(1080 - 35);
+  });
+
+  it("글자 중심은 세로 220~1500 안에 있다", async () => {
+    const { CAPTION_Y } = await import("../src/compose.js");
+    for (const y of Object.values(CAPTION_Y)) {
+      expect(y + 210 - 165).toBeGreaterThanOrEqual(220);
+      expect(y + 210 + 165).toBeLessThanOrEqual(1500);
+    }
   });
 });

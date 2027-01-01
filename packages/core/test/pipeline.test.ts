@@ -134,9 +134,9 @@ describe.skipIf(process.platform !== "darwin")("runPipeline (mock providers)", (
           { workDir: join(dir, "pos", `ov-${captionPosition ?? "default"}`) },
         )
       )[0]!.y;
-    expect(await y()).toBe(1260);
-    expect(await y("top")).toBe(300);
-    expect(await y("middle")).toBe(600);
+    expect(await y()).toBe(1040);
+    expect(await y("top")).toBe(210);
+    expect(await y("middle")).toBe(590);
   }, 120_000);
 
   it("AI 계획이 실패해 규칙 기반으로 되돌아가면 추가 요청이 반영되지 않았다고 알려 준다", async () => {

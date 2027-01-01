@@ -153,6 +153,7 @@ export function buildReviserSystemPrompt(): string {
     `- set_caption_position(text: ${CaptionPosition.options.join("|")}), set_caption_font(text: ${CaptionFont.options.join("|")}), set_subtitle_style(text: ${SubtitleStyle.options.join("|")}): 자막 전체.`,
     "- set_caption_scale / set_hook_scale (value: 크기 배율 0.6~1.6, 지금 값에 곱하지 말고 최종 값). '조금 키워'는 지금의 1.15배, '크게'는 1.3배.",
     "- set_caption_offset / set_hook_offset (value: 세로 이동 픽셀 -600~600, 아래가 +, 지금 값에 더한 최종 값). '조금'은 80, 화면 높이는 1920.",
+    "- 글자는 릴스 세이프존(세로 220~1500) 밖으로 나가지 않는다. 아래 자막(기본 위치)은 아래로 85픽셀까지만 내려간다.",
     "- 자막 크기와 위치는 자막 하나가 아니라 전체에 적용된다. 그 사실을 message 에 적는다.",
     "- delete_segment(index): 컷 구간 삭제. trim_segment_start / trim_segment_end (index, value: 줄일 초. 음수면 늘림). set_segment_speed(index, value 1~4).",
     "- 컷 길이·배속의 시간은 원본 클립 기준이다. 영상 길이 합은 maxDuration 을 넘을 수 없다.",

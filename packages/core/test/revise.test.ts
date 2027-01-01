@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { CAPTION_Y, overlayY } from "../src/compose.js";
 import { MockReviser, type ReviseOp, annotatedFrame, applyOps, elementsAt, revisePlan } from "../src/revise.js";
 import { EditPlan } from "../src/schema.js";
 
@@ -94,6 +95,14 @@ describe("revisePlan with MockReviser", () => {
     );
     expect(r.plan.captions).toHaveLength(2);
     expect(feedback[1]?.[0]).toContain("자막 9");
+  });
+});
+
+describe("overlayY", () => {
+  it("많이 옮겨 달라고 해도 세이프존 안에 남긴다", () => {
+    expect(overlayY(CAPTION_Y.bottom, 600)).toBe(1125);
+    expect(overlayY(CAPTION_Y.top, -600)).toBe(175);
+    expect(overlayY(CAPTION_Y.bottom, 80)).toBe(1120);
   });
 });
 

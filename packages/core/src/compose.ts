@@ -11,9 +11,27 @@ import { segmentDuration, timelineDuration } from "./schema.js";
 const run = promisify(execFile);
 
 const STRIP_HEIGHT = 420;
-/** 자막 띠(420px)의 위쪽 y. 제품명 카드(160)·CTA 카드(760)와 겹치지 않게 잡았다. */
-export const CAPTION_Y: Record<CaptionPosition, number> = { top: 300, middle: 600, bottom: 1260 };
-const MAX_TEXT_WIDTH = 900;
+/**
+ * 릴스 세이프존 (1080x1920). 위 220, 아래 420(=y 1500 까지), 좌우 35 는 비우고,
+ * y 990~1500 구간은 오른쪽 170(=x 910 까지)도 비운다 (좋아요·댓글 버튼 자리).
+ * 글자는 띠 가운데에 그려지므로 띠의 위쪽 y 는 "글자 중심 - 210" 이다.
+ */
+const RIGHT_DEAD_FROM_Y = 990;
+const RIGHT_DEAD_WIDTH = 170;
+
+/** upper: 오른쪽 버튼 구간(y 990~) 위라서 폭을 다 쓴다. lower: 그 구간에 걸치므로 가운데 기준으로 폭을 줄인다. */
+type Zone = "upper" | "lower";
+
+/** 자막 띠(420px)의 위쪽 y. 글자 중심은 위 420 · 가운데 800 · 아래 1250 이고, 제품명 카드(160)·CTA 카드(760)와 겹치지 않는다. */
+export const CAPTION_Y: Record<CaptionPosition, number> = { top: 210, middle: 590, bottom: 1040 };
+
+/** 글자(상자 배경이면 좌우 여백 40 포함, 아니면 외곽선 절반)가 세이프존 안에 들어오는 최대 글자 폭. */
+const BOX_PAD_X = 40;
+function maxTextWidth(zone: Zone, boxed: boolean): number {
+  const pad = boxed ? BOX_PAD_X : 8;
+  const half = zone === "lower" ? OUTPUT_WIDTH / 2 - RIGHT_DEAD_WIDTH - pad : OUTPUT_WIDTH / 2 - 35 - pad - 10;
+  return Math.floor(half * 2);
+}
 const ACCENT = "#FFD400";
 
 export const DEFAULT_CAPTION_FONT: CaptionFont = "pretendard";
@@ -94,7 +112,7 @@ function drawBlock(
 
   if (style.box) {
     const widest = Math.max(...lines.map((l) => ctx.measureText(l.join(" ")).width));
-    const padX = 40;
+    const padX = BOX_PAD_X;
     const padY = 24;
     ctx.fillStyle = "rgba(0, 0, 0, 0.62)";
     ctx.beginPath();
@@ -133,6 +151,7 @@ export function renderCaptionPng(
   caption: Pick<Caption, "text" | "emphasis">,
   style: SubtitleStyle,
   font: CaptionFont = DEFAULT_CAPTION_FONT,
+  zone: Zone = "lower",
   scale = 1,
 ): Buffer {
   const base = STYLES[style];
@@ -143,20 +162,20 @@ export function renderCaptionPng(
   const lines = wrapWords(
     caption.text.split(/\s+/).filter(Boolean),
     (s) => ctx.measureText(s).width,
-    MAX_TEXT_WIDTH,
+    maxTextWidth(zone, spec.box),
   );
   drawBlock(ctx, lines, spec, new Set(caption.emphasis ?? []), STRIP_HEIGHT / 2);
   return canvas.toBuffer("image/png");
 }
 
 /** 후킹 문구: 큰 글씨 + 강조색, 첫 장면 위에 띄운다. */
-export function renderHookPng(text: string, font: CaptionFont = DEFAULT_CAPTION_FONT, scale = 1): Buffer {
+export function renderHookPng(text: string, font: CaptionFont = DEFAULT_CAPTION_FONT, zone: Zone = "upper", scale = 1): Buffer {
   const canvas = createCanvas(OUTPUT_WIDTH, STRIP_HEIGHT);
   const ctx = canvas.getContext("2d");
   const size = Math.round(92 * scale);
   ctx.font = fontCss(font, 800, size);
   const words = text.split(/\s+/).filter(Boolean);
-  const lines = wrapWords(words, (s) => ctx.measureText(s).width, MAX_TEXT_WIDTH);
+  const lines = wrapWords(words, (s) => ctx.measureText(s).width, maxTextWidth(zone, false));
   drawBlock(ctx, lines, { weight: 800, size, stroke: Math.round(16 * scale), box: false, highlight: true }, new Set(words), STRIP_HEIGHT / 2);
   return canvas.toBuffer("image/png");
 }
@@ -165,9 +184,18 @@ export function renderHookPng(text: string, font: CaptionFont = DEFAULT_CAPTION_
 export const HOOK_Y: Record<CaptionPosition, number> = { top: 1000, middle: 1000, bottom: 350 };
 const HOOK_DEFAULT_SEC = 3;
 
-/** 띠 위치에 사용자의 세로 이동을 더하되 화면 밖으로 나가지 않게 한다. */
+/** 사용자가 옮겨도 글자(가운데 ±165)가 세이프존의 세로 220~1500 안에 남는 띠 위치 범위. */
+const MIN_STRIP_Y = 175;
+const MAX_STRIP_Y = 1125;
+
+/** 띠 위치에 사용자의 세로 이동을 더하되 세이프존을 벗어나지 않게 한다. */
 export function overlayY(y: number, offset = 0): number {
-  return Math.min(OUTPUT_HEIGHT - STRIP_HEIGHT, Math.max(0, y + offset));
+  return Math.min(MAX_STRIP_Y, Math.max(MIN_STRIP_Y, y + offset));
+}
+
+/** 옮긴 뒤의 띠 위치로 폭을 정한다. 글자가 오른쪽 버튼 구간(y 990~)에 걸치면 좁힌다. */
+function zoneAt(y: number): Zone {
+  return y + STRIP_HEIGHT / 2 + 165 > RIGHT_DEAD_FROM_Y ? "lower" : "upper";
 }
 
 /** 후킹 문구가 사라지는 시각. 반응형은 맨 앞 훅 장면 길이만큼, 나머지는 3초. */
@@ -180,11 +208,11 @@ export function hookWindow(plan: EditPlan): number {
 }
 
 /** 제품명(처음 3초)·CTA(마지막 3초) 카드를 그린다. */
-export function renderCardPng(text: string, font: CaptionFont = DEFAULT_CAPTION_FONT): Buffer {
+export function renderCardPng(text: string, font: CaptionFont = DEFAULT_CAPTION_FONT, zone: Zone = "upper"): Buffer {
   const canvas = createCanvas(OUTPUT_WIDTH, STRIP_HEIGHT);
   const ctx = canvas.getContext("2d");
   ctx.font = fontCss(font, 800, 72);
-  const lines = wrapWords(text.split(/\s+/).filter(Boolean), (s) => ctx.measureText(s).width, MAX_TEXT_WIDTH);
+  const lines = wrapWords(text.split(/\s+/).filter(Boolean), (s) => ctx.measureText(s).width, maxTextWidth(zone, true));
   drawBlock(ctx, lines, { weight: 800, size: 72, stroke: 0, box: true, highlight: false }, new Set(), STRIP_HEIGHT / 2);
   return canvas.toBuffer("image/png");
 }
@@ -194,11 +222,12 @@ export async function buildOverlays(plan: EditPlan, opts: ComposeOptions): Promi
   const total = timelineDuration(plan.timeline);
   const overlays: Overlay[] = [];
   const font = plan.template.captionFont ?? DEFAULT_CAPTION_FONT;
+  const position = plan.template.captionPosition ?? "bottom";
 
   for (const [i, cap] of plan.captions.entries()) {
     const png = join(opts.workDir, `caption-${String(i).padStart(3, "0")}.png`);
-    await writeFile(png, renderCaptionPng(cap, plan.template.subtitleStyle, font, plan.template.captionScale));
-    const y = overlayY(CAPTION_Y[plan.template.captionPosition ?? "bottom"], plan.template.captionOffsetY);
+    const y = overlayY(CAPTION_Y[position], plan.template.captionOffsetY);
+    await writeFile(png, renderCaptionPng(cap, plan.template.subtitleStyle, font, zoneAt(y), plan.template.captionScale));
     overlays.push({ png, start: cap.start, end: cap.end, y, height: STRIP_HEIGHT });
   }
 
@@ -207,19 +236,19 @@ export async function buildOverlays(plan: EditPlan, opts: ComposeOptions): Promi
   const hookEnd = hookWindow(plan);
   if (hook && hookEnd > 0) {
     const png = join(opts.workDir, "hook.png");
-    await writeFile(png, renderHookPng(hook, font, plan.template.hookScale));
-    const y = overlayY(HOOK_Y[plan.template.captionPosition ?? "bottom"], plan.template.hookOffsetY);
+    const y = overlayY(HOOK_Y[position], plan.template.hookOffsetY);
+    await writeFile(png, renderHookPng(hook, font, zoneAt(y), plan.template.hookScale));
     overlays.push({ png, start: 0, end: hookEnd, y, height: STRIP_HEIGHT });
   }
 
-  const cards: { text: string | undefined; start: number; end: number; y: number; name: string }[] = [
-    { text: plan.template.productName, start: 0, end: Math.min(3, total), y: 160, name: "product" },
-    { text: plan.template.cta, start: Math.max(0, total - 3), end: total, y: 760, name: "cta" },
+  const cards: { text: string | undefined; start: number; end: number; y: number; name: string; zone: Zone }[] = [
+    { text: plan.template.productName, start: 0, end: Math.min(3, total), y: 160, name: "product", zone: "upper" },
+    { text: plan.template.cta, start: Math.max(0, total - 3), end: total, y: 760, name: "cta", zone: "lower" },
   ];
   for (const card of cards) {
     if (!card.text || card.end <= card.start) continue;
     const png = join(opts.workDir, `card-${card.name}.png`);
-    await writeFile(png, renderCardPng(card.text, font));
+    await writeFile(png, renderCardPng(card.text, font, card.zone));
     overlays.push({ png, start: card.start, end: card.end, y: card.y, height: STRIP_HEIGHT });
   }
   return overlays;
